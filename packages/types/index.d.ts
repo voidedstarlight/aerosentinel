@@ -34,6 +34,11 @@ export type GroundStation = {
 };
 
 export type Dashboard = {
+  feeds?: {
+    station: string;
+    status: "off" | "starting" | "live" | "interrupted";
+    updatedAt: string;
+  }[];
   groundStations?: GroundStation[];
   user: { username: string; admin: boolean };
   connected: boolean;

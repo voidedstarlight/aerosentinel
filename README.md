@@ -256,9 +256,13 @@ mission ID, stream generation, sequence, timestamp, and reason with each status
 update. Use relay readiness and capture health to distinguish **Starting**,
 **Live**, **Interrupted**, and **Off**. Show a stale feed when receiver status
 indicates radio loss even if the capture device continues sending frames.
-The manager can expose the latest snapshot on page load and push changes over
-its planned authenticated case WebSocket. In the viewer, show a separate
-connection error when the feed is live at the relay but playback fails.
+The ground station connects to `/api/ground/socket` over WSS with its enrolled
+publishing credentials. It sends its current state on reconnect, whenever it
+changes, and as a heartbeat. The manager drops reports from connections that
+stop reporting. Signed-in browsers receive dashboard snapshots over
+`/api/dashboard/socket` when incidents, device data, or feed state changes.
+**Publishing** reports that the ground station established its WebRTC
+connection. The embedded viewer shows whether it can play the stream.
 
 ## Incident manager and web app
 

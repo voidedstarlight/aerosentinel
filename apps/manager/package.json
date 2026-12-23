@@ -9,6 +9,7 @@
     "@fastify/cookie": "^11",
     "@fastify/rate-limit": "^10",
     "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
     "fastify": "^5",
     "mqtt": "^5",
     "pg": "^8",
@@ -17,6 +18,7 @@
   "devDependencies": {
     "@types/node": "^22",
     "@types/pg": "^8",
+    "@types/ws": "^8.18.2",
     "typescript": "^7.1.2"
   },
   "version": "0.1.0"

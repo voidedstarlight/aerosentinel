@@ -1,8 +1,10 @@
 import { Pool } from "pg";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import mqtt from "mqtt";
 
+export const updates = new EventEmitter();
 export const db = new Pool();
 db.on("error", (e) => console.error(e.message));
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -117,6 +119,7 @@ export function subscribe() {
       return;
     try {
       const ack = await ingest(topic, payload);
+      updates.emit("change");
       if (ack)
         client.publish(
           "aerosentinel/sensors/" + ack.device_id + "/acks",

@@ -102,7 +102,6 @@ function App() {
         const { bundle, expires } = await api("ground-stations", { station_id: station });
         showGroundBundle({ station, bundle, expires });
       }
-      await load();
     } catch (err) {
       fail((err as Error).message);
     } finally {
@@ -130,7 +129,6 @@ function App() {
     try {
       const { token } = await api("nodes/" + device + "/" + action, {});
       if (token) showEnrollment({ device, token });
-      await load();
     } catch (err) {
       fail((err as Error).message);
     } finally {
@@ -170,14 +168,44 @@ function App() {
         fail("Could not refresh dashboard");
     }
   }
+  const [updatesOnline, setUpdatesOnline] = useState(false);
+  const signedIn = !!data;
   useEffect(() => {
-    if (!data) {
+    if (!signedIn) {
       void load();
       return;
     }
-    const id = setInterval(load, 5000);
-    return () => clearInterval(id);
-  }, [!!data]);
+    let stopped = false;
+    let socket: WebSocket;
+    let retry: ReturnType<typeof setTimeout>;
+    function connect() {
+      socket = new WebSocket("wss://" + location.host + "/api/dashboard/socket");
+      socket.onmessage = (event) => {
+        if (stopped) return;
+        const snapshot: Dashboard = JSON.parse(event.data);
+        set(snapshot);
+        select((prev) => prev ?? snapshot.cases[0]?.id);
+        setUpdatesOnline(true);
+      };
+      socket.onclose = (event) => {
+        if (stopped) return;
+        setUpdatesOnline(false);
+        if (event.code === 1008) {
+          set(null);
+          showGroundBundle(undefined);
+          showEnrollment(undefined);
+        } else {
+          retry = setTimeout(connect, 2000);
+        }
+      };
+    }
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      socket.close();
+    };
+  }, [signedIn]);
   function submit(path: string, done?: () => void) {
     return async (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
@@ -191,7 +219,7 @@ function App() {
         );
         form.reset();
         done?.();
-        await load();
+        if (path === "login") await load();
       } catch (e) {
         fail((e as Error).message);
       }
@@ -298,7 +326,7 @@ function App() {
         {page === "Incidents" ? (
           <>
             <div className="row">
-              <p>Latest 100 observations · Updated every 5 seconds</p>
+              <p>Latest 100 observations · {updatesOnline ? "Live updates" : "Reconnecting"}</p>
               <select
                 aria-label="Filter cases"
                 value={filter}
@@ -482,6 +510,14 @@ function App() {
           <>
             <section>
               <h2>Live FPV</h2>
+              {!updatesOnline ? <p>Reconnecting to status updates</p> :
+                data.feeds?.length ? data.feeds.map((feed) => (
+                  <p key={feed.station}>
+                    {feed.station} · {({
+                      off: "Off", starting: "Starting", live: "Publishing", interrupted: "Interrupted",
+                    })[feed.status]}
+                  </p>
+                )) : <p>No ground station connected</p>}
               <iframe
                 className="fpv-viewer"
                 title="Live drone FPV"
@@ -498,7 +534,6 @@ function App() {
               <dl className="drone-status">
                 <div><dt>Flight status</dt><dd>Grounded</dd></div>
                 <div><dt>Battery</dt><dd>92%</dd></div>
-                <div><dt>Ground station</dt><dd>Connected</dd></div>
               </dl>
             </section>
           </>
