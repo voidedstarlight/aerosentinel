@@ -1,0 +1,8 @@
+user pi07
+topic write aerosentinel/sensors/pi07/events
+topic write aerosentinel/sensors/pi07/health
+topic read aerosentinel/sensors/pi07/acks
+
+user broker
+topic read aerosentinel/sensors/pi07/#
+topic write aerosentinel/sensors/pi07/acks

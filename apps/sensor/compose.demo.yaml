@@ -1,0 +1,33 @@
+name: aerosentinel-demo
+services:
+  certificates:
+    image: python:3.12-slim
+    command: ["sh", "/demo/certs.sh"]
+    volumes:
+      - ./demo:/demo:ro
+      - server:/server
+      - client:/client
+    tmpfs:
+      - /tmp
+  broker:
+    image: eclipse-mosquitto:2
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    command: ["mosquitto", "-c", "/demo/mosquitto.conf"]
+    volumes:
+      - ./demo:/demo:ro
+      - server:/server:ro
+  sensor:
+    environment:
+      DEVICE_ID: pi07
+      MQTT_HOST: broker
+      MQTT_PORT: 8883
+    depends_on:
+      broker:
+        condition: service_started
+    volumes:
+      - client:/certs:ro
+volumes:
+  server:
+  client:
