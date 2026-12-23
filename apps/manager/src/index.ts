@@ -210,9 +210,7 @@ async function start() {
   }
   app.get("/api/dashboard", (req) => dashboard(req.user));
 
-  const viewers = new Map<WebSocket, string>();
-  let queued = false;
-  let sending = false;
+  const viewers = new Map<WebSocket, () => void>();
   async function sendDashboard(socket: WebSocket, session: string) {
     try {
       const { rows } = await db.query(
@@ -221,23 +219,22 @@ async function start() {
       );
       if (!rows.length) {
         socket.close(1008, "Sign in required");
-      } else if (socket.readyState === socket.OPEN && socket.bufferedAmount < 1048576) {
-        socket.send(JSON.stringify(await dashboard(rows[0])));
+      } else {
+        const snapshot = await dashboard(rows[0]);
+        if (socket.readyState !== socket.OPEN) return;
+        if (socket.bufferedAmount >= 1048576) {
+          socket.terminate();
+          return;
+        }
+        socket.send(JSON.stringify(snapshot));
       }
     } catch (error) {
       app.log.error(error);
       socket.close(1011, "Dashboard unavailable");
     }
   }
-  async function broadcast() {
-    queued = true;
-    if (sending) return;
-    sending = true;
-    while (queued) {
-      queued = false;
-      await Promise.all([...viewers].map(([socket, session]) => sendDashboard(socket, session)));
-    }
-    sending = false;
+  function broadcast() {
+    for (const refresh of viewers.values()) refresh();
   }
   updates.on("change", broadcast);
   for (const event of ["connect", "close"] as const) broker.on(event, () => updates.emit("change"));
@@ -257,7 +254,19 @@ async function start() {
     },
   }, (socket, req) => {
     const session = digest(req.cookies.session);
-    viewers.set(socket, session);
+    let queued = false;
+    let sending = false;
+    async function refresh() {
+      queued = true;
+      if (sending) return;
+      sending = true;
+      while (queued && socket.readyState === socket.OPEN) {
+        queued = false;
+        await sendDashboard(socket, session);
+      }
+      sending = false;
+    }
+    viewers.set(socket, refresh);
     const expiry = setTimeout(() => socket.close(1008, "Sign in required"),
       Math.max(0, (req.sessionExpires?.getTime() ?? 0) - Date.now()));
     socket.on("close", () => {
@@ -265,7 +274,7 @@ async function start() {
       viewers.delete(socket);
     });
     socket.on("error", () => socket.terminate());
-    void broadcast();
+    void refresh();
   });
 
   app.get("/api/ground/socket", {

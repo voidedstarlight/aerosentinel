@@ -175,7 +175,6 @@ function App() {
     try {
       const result: Dashboard = await api("dashboard");
       set(result);
-      select((prev) => prev ?? result.cases[0]?.id);
     } catch (e) {
       if ((e as Error).message !== "Sign in required")
         fail("Could not refresh dashboard");
@@ -201,7 +200,6 @@ function App() {
         if (stopped) return;
         const snapshot: Dashboard = JSON.parse(event.data);
         set(snapshot);
-        select((prev) => prev ?? snapshot.cases[0]?.id);
         setUpdatesOnline(true);
       };
       socket.onclose = (event) => {
@@ -342,12 +340,7 @@ function App() {
                 value={filter}
                 onChange={(e) => {
                   filterBy(e.target.value);
-                  select(
-                    cases.find(
-                      (c) =>
-                        e.target.value === "All" || c.status === e.target.value,
-                    )?.id,
-                  );
+                  select(undefined);
                 }}
               >
                 {["All", "Open", "Acknowledged", "Under review", "Closed"].map(
@@ -412,11 +405,13 @@ function App() {
                     </p>
                   )) ?? <p>No assets attached</p>}
                   {active.status !== "Closed" && (
-                    <form onSubmit={submit("incidents/" + active.id)}>
+                    <form
+                      onFocus={() => select(active.id)}
+                      onSubmit={submit("incidents/" + active.id)}
+                    >
                       <label>
                         Review note
                         <textarea
-                          onFocus={() => select(active.id)}
                           required
                           name="note"
                           maxLength={2000}
