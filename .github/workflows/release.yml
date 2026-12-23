@@ -51,25 +51,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Prepare Compose assets
+      - name: Generate versioned installers
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-          POSTGRES_PASSWORD: validation-only
-          ADMIN_PASSWORD: validation-only
-          MQTT_HOST: broker
-          SENSOR_VERSION: test
-          MANAGER_VERSION: test
         run: |
-          node .github/compose-assets.cjs
-          docker compose -f manager-compose.yml config -q
-          docker compose -f sensor-compose.yml config -q
+          node .github/install-assets.cjs
+          for script in install-*.sh; do
+            bash -n "$script"
+          done
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           STABLE: ${{ fromJSON(needs.plan.outputs.release).stable }}
         run: |
-          assets=(manager-compose.yml sensor-compose.yml)
+          assets=(install-*.sh)
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
             gh release upload "$TAG" "${assets[@]}" --clobber
             if [[ "$draft" == true ]]; then

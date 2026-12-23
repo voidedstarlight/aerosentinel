@@ -22,7 +22,7 @@ done
 
 Pull requests and pushes to main run CI. Pushing a new version tag runs CI,
 publishes the selected images to GHCR, then creates a GitHub release with
-`manager-compose.yml` and `sensor-compose.yml`. The workflow uses the
+the corresponding Bash installers. The workflow uses the
 repository token with Packages write access for image publication and
 Contents write access for release creation.
 For existing packages grant this repository Actions write access to them.
@@ -33,9 +33,8 @@ For existing packages grant this repository Actions write access to them.
 | `manager-v0.1.1` | manager including web |
 | `sensor-v0.1.1` | sensor |
 
-Save the relevant asset as `compose.yml` beside the device's `.env` and
-`certs/` directory. Each built image is pinned to its version tag. On an
-app-specific release the other file requires its usual version variable.
+Full releases attach `install-manager.sh` and `install-sensor.sh`. An app-specific
+tag attaches the installer for the published app.
 A suffix such as `-rc.1` creates a GitHub prerelease.
 
 Stable releases publish the full version with and without the leading v,
@@ -52,7 +51,49 @@ and `packages/tsconfig`. Run `npm run contracts` after changing the manager's
 MQTT validators. Commit the generated schemas under `packages/contracts/mqtt`.
 Sensor tests check the Python payloads against them.
 
-### Deploy a published version
+### Install from a release
+
+Download the installer to a directory outside the intended installation
+directory. Run it with Bash on Linux with Docker Compose 2.23.1+, curl,
+OpenSSL, and standard Linux utilities. Each installer requires an empty
+directory, including hidden files. For private repositories authenticate
+GitHub CLI and export `GH_TOKEN` with repository read access. For private
+images use `docker login ghcr.io` with package read access.
+
+Provision certificates once using the MQTT instructions below. The first
+argument is the certificate root, either an absolute local path or an SSH
+source with an absolute path. Verify the SSH host key in advance. The manager
+pulls `broker-certs/{ca.crt,server.crt,server.key}` and
+`certs/{ca.crt,client.crt,client.key}`. Each Pi pulls only the three client
+files in `sensors/<DEVICE_ID>/`. Publish these files to private staging
+storage with access restricted per device. Keep the CA signing key offline.
+
+On the campus server:
+
+```bash
+mkdir manager && cd manager
+bash ~/Downloads/install-manager.sh deploy@provision.example:/srv/mqtt
+```
+
+On the Pi, supply the broker LAN hostname matching the server certificate,
+the device ID and the observation zone:
+
+```bash
+mkdir sensor && cd sensor
+bash ~/Downloads/install-sensor.sh pi07@provision.example:/srv/mqtt mqtt.campus.example pi07 east-yard
+```
+
+The scripts fetch the Compose definition at the release commit, verify
+its SHA-256 checksum, pin the app image in `docker-compose.yml`, write
+a private `.env`, verify certificates, pull images and start services.
+The manager generates independent random PostgreSQL and admin passwords.
+Read `ADMIN_PASSWORD` in its `.env` to sign in as `admin` over HTTPS.
+Register the device ID and zone in Edge nodes. Check the sensor's
+`http://127.0.0.1:1832/health` for `mqtt_connected`. If startup fails after
+installation, correct the configuration and run `docker compose up -d --wait`
+in place. Use the manual deployment instructions for upgrades.
+
+### Manual deployment
 
 Copy `deploy/manager` to the campus server and `deploy/sensor` to each Pi.
 Run the matching Bash snippet in the copied directory on first setup.
@@ -88,7 +129,7 @@ LAN DNS name or IP address and `MQTT_PORT` to the published broker port.
 (umask 077; set -C; cat .env.example > .env)
 ```
 
-**Start each deployment**
+**MQTT certificates**
 
 Use a dedicated MQTT certificate authority. Install the following files
 relative to each Compose file. Keep private keys readable only by the service
@@ -104,6 +145,43 @@ Mosquitto uses the client certificate CN for topic permissions. Reserve
 `manager` for the incident manager. Sensors publish events and health and
 receive acknowledgments under their own device ID. Register each device
 and zone in the manager. The broker stores persistent data in `mqtt-data`.
+
+If both services report missing `ca.crt`, check the host paths beside the
+Compose file. Docker can create empty directories for missing bind mounts.
+For an existing deployment restore the files above from the original CA
+and device backups. Replacing the CA requires reprovisioning every client.
+
+For a fresh installation, run the repository helper on a trusted CA workstation
+with Bash and OpenSSL. Replace the example with the exact DNS name used by
+the Pis, or use `IP:192.0.2.10` for an IP address. From the repository root:
+
+```bash
+bash deploy/manager/mqtt-certs.sh "$HOME/aerosentinel-ca" init DNS:mqtt.campus.example
+bash deploy/manager/mqtt-certs.sh "$HOME/aerosentinel-ca" sensor pi07
+```
+
+Repeat the second command for each unique device ID. The helper refuses
+to overwrite existing directories. Protect the CA directory and back it up
+securely. The CA key is unencrypted. Leaf certificates expire after 365 days.
+
+Securely transfer only the generated `broker-certs/` and `certs/` directories
+to a private staging directory on the server. From the directory containing
+the manager Compose file, install the files for standard Linux Docker:
+
+```bash
+stage="$HOME/mqtt-staging"
+sudo install -d -m 700 -o 1883 broker-certs
+sudo install -m 600 -o 1883 "$stage"/broker-certs/{ca.crt,server.crt,server.key} broker-certs/
+sudo install -d -m 700 -o 1000 certs
+sudo install -m 600 -o 1000 "$stage"/certs/{ca.crt,client.crt,client.key} certs/
+```
+
+Transfer each Pi's `sensors/<DEVICE_ID>/` certificate files to that Pi's
+`certs/` directory using the same UID 1000 permissions. Keep `ca.key` on the
+CA workstation. Recreate the containers after restoring or replacing files
+with `docker compose up -d --force-recreate broker manager` on the server.
+
+**Start each deployment**
 
 Sign in with
 `docker login ghcr.io` using package read access for private images.

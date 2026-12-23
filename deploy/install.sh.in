@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+app='@app@'
+version='@version@'
+repository='@repository@'
+revision='@revision@'
+checksum='@checksum@'
+
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+
+# Include hidden files and dangling symlinks in the emptiness check.
+unset GLOBIGNORE
+shopt -s nullglob dotglob
+entries=(*)
+(( ${#entries[@]} == 0 )) || fail "Run this installer from an empty directory."
+shopt -u nullglob dotglob
+
+source_dir=${1:-}
+[[ $source_dir == /* || $source_dir =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*:/ ]] ||
+  fail "First argument must be an absolute certificate path or user@host:/path."
+if [[ $app == sensor ]]; then
+  [[ $# == 4 ]] || fail "Usage: bash install-sensor.sh CERT_ROOT MQTT_HOST DEVICE_ID ZONE_ID"
+  host=$2
+  device=$3
+  zone=$4
+  [[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid broker host"
+  [[ $device =~ ^[a-zA-Z0-9_-]{1,64}$ && $device != manager ]] || fail "Invalid device ID"
+  [[ $zone =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || fail "Invalid zone ID"
+else
+  [[ $# == 1 ]] || fail "Usage: bash install-manager.sh CERT_ROOT"
+fi
+
+# Competing installers cannot both acquire the same staging directory.
+mkdir .installing
+trap 'rm -rf -- .installing' EXIT
+stage=$PWD/.installing
+path="deploy/$app/compose.yaml"
+if [[ -n ${GH_TOKEN:-} ]]; then
+  gh api -H 'Accept: application/vnd.github.raw+json' \
+    "repos/$repository/contents/$path?ref=$revision" > "$stage/source.yaml"
+else
+  curl -fsSL --proto '=https' "https://raw.githubusercontent.com/$repository/$revision/$path" \
+    -o "$stage/source.yaml"
+fi
+actual=$(sha256sum < "$stage/source.yaml")
+[[ ${actual%% *} == "$checksum" ]] || fail "Compose checksum mismatch"
+
+owner=${repository%%/*}
+image="ghcr.io/${owner,,}/aerosentinel-$app:$version"
+sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
+  "$stage/source.yaml" > "$stage/docker-compose.yml"
+envfile="$stage/.env"
+
+fetch_certificates() {
+  local folder=$1 target=$2 role=$3 identity=$4 file
+  local dest="$stage/$target"
+  mkdir "$dest"
+  for file in ca.crt "$role.crt" "$role.key"; do
+    if [[ $source_dir == /* ]]; then
+      cp -- "$source_dir/$folder/$file" "$dest/$file"
+    else
+      scp -q -o StrictHostKeyChecking=yes "$source_dir/$folder/$file" "$dest/$file"
+    fi
+    chmod 600 "$dest/$file"
+  done
+  openssl pkey -in "$dest/$role.key" -pubout -out "$stage/key.pub"
+  openssl x509 -in "$dest/$role.crt" -pubkey -noout > "$stage/cert.pub"
+  cmp -s "$stage/key.pub" "$stage/cert.pub" || fail "Key mismatch in $folder"
+  if [[ $role == server ]]; then
+    openssl verify -CAfile "$dest/ca.crt" -purpose sslserver -verify_hostname broker "$dest/server.crt"
+  else
+    openssl verify -CAfile "$dest/ca.crt" -purpose sslclient "$dest/client.crt"
+    subject=$(openssl x509 -in "$dest/client.crt" -noout -subject -nameopt RFC2253)
+    [[ ,${subject#subject=}, == *",CN=$identity,"* ]] || fail "Expected client CN=$identity"
+  fi
+}
+
+if [[ $app == manager ]]; then
+  fetch_certificates broker-certs broker-certs server broker
+  fetch_certificates certs certs client manager
+  cmp -s "$stage/certs/ca.crt" "$stage/broker-certs/ca.crt" || fail "CA mismatch"
+  database_password=$(openssl rand -hex 32)
+  admin_password=$(openssl rand -hex 32)
+  cat > "$envfile" <<ENV
+MANAGER_VERSION=$version
+MQTT_PORT=8883
+POSTGRES_PASSWORD=$database_password
+ADMIN_USER=admin
+ADMIN_PASSWORD=$admin_password
+SECURE_COOKIE=true
+ENV
+else
+  fetch_certificates "sensors/$device" certs client "$device"
+  cat > "$envfile" <<ENV
+SENSOR_VERSION=$version
+MQTT_HOST=$host
+MQTT_PORT=8883
+DEVICE_ID=$device
+ZONE_ID=$zone
+MOCK_INTERVAL_SECONDS=60
+ENV
+fi
+
+# Use explicit files so an inherited Compose configuration cannot redirect the install.
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
+unset MQTT_HOST MQTT_PORT DEVICE_ID ZONE_ID MOCK_INTERVAL_SECONDS
+compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
+images=$("${compose[@]}" config --images)
+grep -Fxq "$image" <<< "$images" || fail "Pinned image missing from Compose"
+"${compose[@]}" pull
+
+# Set container ownership without requiring the operator to be the container UID.
+set_owner() {
+  local folder=$1 uid=$2
+  docker run --rm --network none --user 0 --entrypoint /bin/sh \
+    -v "$stage/$folder:/credentials" "$image" -ec 'chown "$1" /credentials/*' sh "$uid"
+  chmod 711 "$stage/$folder"
+}
+set_owner certs 1000
+if [[ $app == manager ]]; then
+  set_owner broker-certs 1883
+  mv "$stage/broker-certs" .
+fi
+mv "$envfile" "$stage/docker-compose.yml" "$stage/certs" .
+echo "Configuration installed. To retry startup, run docker compose up -d --wait"
+docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90
+echo "Installed $app $version in $PWD"
+if [[ $app == manager ]]; then
+  echo "The admin password is in .env. Keep that file private."
+fi

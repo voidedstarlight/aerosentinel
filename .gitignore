@@ -6,3 +6,6 @@ __pycache__/
 certs/
 dist/
 broker-certs/
+ca.key
+client.key
+server.key
