@@ -59,7 +59,7 @@ sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
   "$stage/source.yaml" > "$stage/docker-compose.yml"
 envfile="$stage/.env"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
-unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID MOCK_INTERVAL_SECONDS
+unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID
 compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
 
 if [[ $app == manager ]]; then
@@ -67,6 +67,10 @@ if [[ $app == manager ]]; then
     grep -q '^ADMIN_PASSWORD=.' .env || fail "Missing existing administrator password"
     sed '/^MANAGER_VERSION=/d; /^MQTT_HOST=/d' .env > "$envfile"
   else
+    volumes=$(docker volume ls --format '{{.Name}}')
+    if grep -Fxq 'aerosentinel-manager_postgres' <<< "$volumes"; then
+      fail "Existing PostgreSQL volume detected. Restore the original manager .env from backup or a .previous.* directory before installing."
+    fi
     db=$(openssl rand -hex 32)
     admin=$(openssl rand -hex 32)
     printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=admin\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
@@ -131,7 +135,6 @@ print("MQTT_PORT=" + str(int(data["port"])))
 print("MQTT_PASSWORD=" + data["password"])
 print("DEVICE_ID=" + data["device_id"])
 print("ZONE_ID=" + data["zone_id"])
-print("MOCK_INTERVAL_SECONDS=60")
 PY
 fi
 
@@ -153,7 +156,12 @@ if [[ -d $stage/certs ]]; then install_certs certs 1000; fi
 mv -T "$envfile" .env
 mv -T "$stage/docker-compose.yml" docker-compose.yml
 rmdir "$backup" 2>/dev/null || echo "Previous configuration saved in $backup"
-docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90
+if ! docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90; then
+  if [[ $app == manager ]]; then
+    echo "Check docker compose -f docker-compose.yml logs postgres manager. For authentication failures, see PostgreSQL recovery in the README." >&2
+  fi
+  exit 1
+fi
 echo "Installed $app $version in $PWD"
 if [[ $app == manager ]]; then
   echo "Open https://$host:1833 using certs/ca.crt as the trust anchor. See ADMIN_PASSWORD in .env."

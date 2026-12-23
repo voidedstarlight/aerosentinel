@@ -5,7 +5,7 @@
 | Image | Workspaces | TCP port |
 | --- | --- | --- |
 | `ghcr.io/voidedstarlight/aerosentinel-manager:dev` | Fastify manager and compiled React web app | 1833 |
-| `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI mock sensor | 1832 |
+| `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI sensor node | 1832 |
 
 Both images support Linux AMD64 and ARM64. A local tag does not publish an
 image. To build the current source from the repository root with Buildx
@@ -140,6 +140,31 @@ example to `.env` beside its Compose file. Set the image version and use
 its persistent security database from `MQTT_PASSWORD` on first startup.
 Start with `docker compose up -d` from that directory.
 
+### PostgreSQL recovery
+
+The manager project reuses the `aerosentinel-manager_postgres` volume across
+installation directories. PostgreSQL sets the role password during initial
+database creation. If authentication fails after reinstalling, restore the
+original `POSTGRES_PASSWORD` in `.env` from a trusted backup or `.previous.*`
+and run `unset POSTGRES_PASSWORD` followed by `docker compose -f docker-compose.yml up -d`.
+
+If the old password is unavailable, use the following from the installation
+directory with the standard bundled PostgreSQL service. This sets the existing
+role password to the current `.env` value using local socket access. Update
+any additional clients using that role. Preserve the database volume.
+
+```bash
+unset POSTGRES_PASSWORD
+docker compose -f docker-compose.yml stop manager
+docker compose -f docker-compose.yml up -d postgres
+docker compose -f docker-compose.yml exec -T postgres sh -ec '
+  printf "%s\n%s\n" "$POSTGRES_PASSWORD" "$POSTGRES_PASSWORD" |
+    psql -X -U aerosentinel -d aerosentinel -v ON_ERROR_STOP=1 -c "\password aerosentinel"
+'
+docker compose -f docker-compose.yml up -d --force-recreate --no-deps manager
+docker compose -f docker-compose.yml logs --tail 20 manager
+```
+
 ### Port inventory
 
 | Service | TCP port | Exposure |
@@ -222,7 +247,7 @@ Run `npm run setup` then `npm test` for manager type checking and sensor tests.
 
 ## Standalone sensor
 
-The npm workspace in `apps/sensor` runs a FastAPI mock of a fixed campus sensor.
+The npm workspace in `apps/sensor` runs the fixed campus sensor node.
 It publishes synthetic surface temperatures and health over MQTT 5 with server-side
 TLS. It has no camera access, media uploads or flight controls. Keep these
 events on a test broker or in a test environment.
@@ -238,17 +263,14 @@ export COMPOSE_FILE=deploy/local/sensor.yaml
 docker compose up --build -d
 docker compose ps
 curl http://127.0.0.1:1832/health
-curl -X POST http://127.0.0.1:1832/events
-curl -H 'Content-Type: application/json' -d '{"value":68.2}' http://127.0.0.1:1832/events
 ```
 
-The demo starts a private Mosquitto broker and generates a server certificate. It publishes a 72.4 °C reading at startup and every
-60 seconds. Set `MOCK_INTERVAL_SECONDS=0` before launching for manual triggers
-only. Visit [FastAPI docs](http://127.0.0.1:1832/docs) locally on the Pi.
+The demo starts a private Mosquitto broker and generates a server certificate.
+The bundled mock thermal sensor raises an over-temperature alert at startup
+and every 30 seconds with a reading of 76 °C.
 The API binds to host loopback and the broker has no published host port.
 
-Watch the next MQTT messages from the same shell. Trigger another reading
-from a second terminal or wait for the next automatic sample.
+Watch for the next automatic sample with the command below.
 
 ```sh
 docker compose exec broker mosquitto_sub -h broker -p 8883 -V mqttv5 -q 1 \
@@ -277,11 +299,11 @@ and retry indefinitely, including when the demo is running unattended.
 
 ### Delivery contract
 
-- `POST /events` accepts an optional JSON body with a Celsius value. HTTP 202
-  means SQLite committed the event. It returns the queued payload, including
-  a UUID, UTC measurement time and the version 1 fields from the design.
-  The extra `mock: true` flag marks synthetic data. Clock and calibration
-  quality are simulated. The asset list stays empty.
+- At startup the node discovers modules in `apps/sensor/src/sensors` and
+  starts those whose `is_installed()` check succeeds. Each module receives
+  a `raise_incident` callback in its async `run` function. The callback
+  assigns an event ID and UTC timestamp and commits the observation to SQLite.
+  The bundled thermal module marks its observations with `mock: true`.
 - `aerosentinel/sensors/<device_id>/events` carries non-retained QoS 1 JSON.
   The receiver should record receipt time, validate the device and zone,
   and deduplicate on device ID and event ID. After a broker PUBACK the

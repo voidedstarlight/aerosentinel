@@ -19,7 +19,6 @@ services:
       MQTT_PASSWORD: demo-pi07
       MQTT_HOST: broker
       CERT_DIR: /certs
-      MOCK_INTERVAL_SECONDS: 30
     volumes:
       - client:/certs:ro
       - data:/data

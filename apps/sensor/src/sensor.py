@@ -1,4 +1,4 @@
-"""Mock fixed sensor with a durable, application-acknowledged MQTT outbox."""
+"""Fixed sensor node with a durable, application-acknowledged MQTT outbox."""
 
 import asyncio
 import json
@@ -9,12 +9,15 @@ import ssl
 import time
 from contextlib import asynccontextmanager, closing
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
 import aiomqtt
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from pydantic import BaseModel, Field
+
+from sensors import installed_sensors
 
 
 class Settings(BaseModel):
@@ -22,7 +25,6 @@ class Settings(BaseModel):
     zone: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
-    interval: int = Field(ge=0)
     password: str = ""
     certs: Path
     database: Path
@@ -34,7 +36,6 @@ class Settings(BaseModel):
             zone=os.getenv("ZONE_ID", "east-yard"),
             host=os.getenv("MQTT_HOST", "broker"),
             port=os.getenv("MQTT_PORT", "8883"),
-            interval=os.getenv("MOCK_INTERVAL_SECONDS", "60"),
             password=os.environ["MQTT_PASSWORD"],
             certs=os.getenv("CERT_DIR", "certs"),
             database=os.getenv("DB_PATH", "events.sqlite3"),
@@ -46,9 +47,10 @@ def timestamp():
 
 
 class Node:
-    def __init__(self, config, db):
+    def __init__(self, config, db, *, mock=False):
         self.config = config
         self.db = db
+        self.mock = mock
         self.connected = False
         self.topic = f"aerosentinel/sensors/{config.device}"
         db.execute("""CREATE TABLE IF NOT EXISTS pending (
@@ -56,20 +58,21 @@ class Node:
             PRIMARY KEY (device, id))""")
         db.execute("CREATE INDEX IF NOT EXISTS due ON pending(device, retry_at)")
 
-    def enqueue(self, value=72.4):
+    def raise_incident(self, *, observation_type, value, unit, quality, rule_revision,
+                       asset_ids=(), mock=False):
         event = {
             "schema_version": 1,
             "event_id": str(uuid4()),
             "device_id": self.config.device,
             "zone_id": self.config.zone,
             "observed_at": timestamp(),
-            "type": "surface_temperature",
+            "type": observation_type,
             "value": value,
-            "unit": "degC",
-            "quality": {"clock_synced": True, "calibration": "current"},
-            "rule_revision": "thermal-3",
-            "asset_ids": [],
-            "mock": True,
+            "unit": unit,
+            "quality": quality,
+            "rule_revision": rule_revision,
+            "asset_ids": list(asset_ids),
+            "mock": mock,
         }
         with self.db:
             self.db.execute("INSERT INTO pending(device,id,payload) VALUES(?,?,?)",
@@ -80,7 +83,7 @@ class Node:
         count = self.db.execute("SELECT COUNT(*) FROM pending WHERE device=?",
                                 (self.config.device,)).fetchone()[0]
         return {"device_id": self.config.device, "observed_at": timestamp(),
-                "mock": True, "mqtt_connected": self.connected, "pending": count}
+                "mock": self.mock, "mqtt_connected": self.connected, "pending": count}
 
     def acknowledge(self, payload):
         try:
@@ -142,22 +145,19 @@ class Node:
                 logging.warning("MQTT unavailable, retrying in 5s: %r", errors)
             await asyncio.sleep(5)
 
-    async def simulate(self):
-        while True:
-            self.enqueue()
-            await asyncio.sleep(self.config.interval)
-
 
 @asynccontextmanager
 async def lifespan(app):
     config = Settings.load()
     tls = ssl.create_default_context(cafile=str(config.certs / "ca.crt"))
     with closing(sqlite3.connect(config.database)) as db:
-        node = app.state.node = Node(config, db)
+        sensors = [(sensor, getattr(sensor, "MOCK", False)) for sensor in installed_sensors()]
+        node = app.state.node = Node(config, db, mock=any(mock for _, mock in sensors))
         async with asyncio.TaskGroup() as tasks:
             workers = [tasks.create_task(node.connect(tls))]
-            if config.interval:
-                workers.append(tasks.create_task(node.simulate()))
+            for sensor, mock in sensors:
+                report = partial(node.raise_incident, mock=mock)
+                workers.append(tasks.create_task(sensor.run(report), name=sensor.__name__))
             try:
                 yield
             finally:
@@ -165,21 +165,9 @@ async def lifespan(app):
                     worker.cancel()
 
 
-app = FastAPI(title="AeroSentinel mock sensor", lifespan=lifespan)
+app = FastAPI(title="AeroSentinel sensor node", lifespan=lifespan)
 
 
 @app.get("/health")
 async def health():
     return app.state.node.health()
-
-
-class Reading(BaseModel):
-    value: float = Field(default=72.4, ge=-273.15, allow_inf_nan=False)
-
-
-@app.post("/events", status_code=202)
-async def trigger(reading: Reading | None = None):
-    try:
-        return app.state.node.enqueue(reading.value if reading else 72.4)
-    except sqlite3.Error as error:
-        raise HTTPException(503, "Could not persist observation") from error

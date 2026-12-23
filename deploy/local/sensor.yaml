@@ -37,7 +37,6 @@ services:
     environment:
       DEVICE_ID: pi07
       ZONE_ID: east-yard
-      MOCK_INTERVAL_SECONDS: ${MOCK_INTERVAL_SECONDS:-60}
       CERT_DIR: /certs
       MQTT_PASSWORD: demo-pi07
       MQTT_HOST: broker
