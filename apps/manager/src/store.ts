@@ -6,8 +6,11 @@ import mqtt from "mqtt";
 export const db = new Pool();
 db.on("error", (e) => console.error(e.message));
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+export const deviceId = identifier.refine(
+  (id) => !["manager", "incident-manager"].includes(id),
+);
 export const nodeSchema = z.object({
-  device_id: identifier,
+  device_id: deviceId,
   zone_id: identifier,
   ip: z.union([z.ipv4(), z.ipv6()]),
 });
@@ -27,16 +30,22 @@ export const eventSchema = z.object({
 });
 
 export const healthSchema = z.object({
-  device_id: identifier, observed_at: z.iso.datetime(),
+  device_id: identifier,
+  observed_at: z.iso.datetime(),
   pending: z.number().int().nonnegative(),
-  mqtt_connected: z.boolean().optional(), mock: z.boolean().optional(),
+  mqtt_connected: z.boolean().optional(),
+  mock: z.boolean().optional(),
 });
 export const acknowledgmentSchema = z.object({
-  device_id: identifier, event_id: identifier, status: z.literal("accepted"),
+  device_id: identifier,
+  event_id: identifier,
+  status: z.literal("accepted"),
 });
 
 export async function initialize() {
-  await db.query(readFileSync(__dirname + "/migrations/001-initial.sql", "utf8"));
+  await db.query(
+    readFileSync(__dirname + "/migrations/001-initial.sql", "utf8"),
+  );
 }
 
 export async function ingest(topic: string, payload: Buffer) {
@@ -46,7 +55,7 @@ export async function ingest(topic: string, payload: Buffer) {
   if (kind === "health") {
     const health = healthSchema.parse(body);
     await db.query(
-      "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2",
+      "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2 AND enabled",
       [health.pending, device],
     );
     return;
@@ -57,7 +66,7 @@ export async function ingest(topic: string, payload: Buffer) {
     `
     WITH added AS (
       INSERT INTO incidents(device_id,event_id,observation)
-      SELECT device_id,$2,$3 FROM nodes WHERE device_id=$1 AND zone_id=$4
+      SELECT device_id,$2,$3 FROM nodes WHERE device_id=$1 AND zone_id=$4 AND enabled
       ON CONFLICT DO NOTHING RETURNING id
     ), refs AS (
       INSERT INTO assets(incident_id,asset_id)
@@ -70,7 +79,11 @@ export async function ingest(topic: string, payload: Buffer) {
   );
   if (!result.rowCount)
     throw Error("Unknown node, zone mismatch or conflicting event");
-  return acknowledgmentSchema.parse({device_id:device,event_id:event.event_id,status:"accepted"});
+  return acknowledgmentSchema.parse({
+    device_id: device,
+    event_id: event.event_id,
+    status: "accepted",
+  });
 }
 
 export function subscribe() {
@@ -83,19 +96,25 @@ export function subscribe() {
     protocolVersion: 5,
     clientId: "incident-manager",
     ca: cert("ca.crt"),
-    key: cert("client.key"),
-    cert: cert("client.crt"),
+    username: "manager",
+    password: process.env.MQTT_PASSWORD,
+    queueQoSZero: false,
     reconnectPeriod: 5000,
   });
   client.on("error", (e) => console.error("Broker:", e.message));
   client.on("connect", () =>
     client.subscribe(
-      ["aerosentinel/sensors/+/events", "aerosentinel/sensors/+/health"],
+      [
+        "$CONTROL/dynamic-security/v1/response",
+        "aerosentinel/sensors/+/events",
+        "aerosentinel/sensors/+/health",
+      ],
       { qos: 1 },
     ),
   );
   client.on("message", async (topic, payload, packet) => {
-    if (packet.retain || payload.length > 65536) return;
+    if (topic.startsWith("$") || packet.retain || payload.length > 65536)
+      return;
     try {
       const ack = await ingest(topic, payload);
       if (ack)

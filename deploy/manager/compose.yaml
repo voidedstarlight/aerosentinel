@@ -15,17 +15,27 @@ services:
   broker:
     image: eclipse-mosquitto:2
     restart: unless-stopped
-    command: ["mosquitto", "-c", "/etc/aerosentinel/mosquitto.conf"]
+    environment:
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        file=/mosquitto/data/security.json
+        if [ ! -s "$$file" ]; then
+          umask 077
+          temp=$$(mktemp -d)
+          mosquitto_ctrl dynsec init "$$temp/admin.json" manager "$$MQTT_PASSWORD"
+          sed 's|"acls":\[|"acls":[{"acltype":"publishClientSend","topic":"aerosentinel/sensors/+/acks","allow":true},|' "$$temp/admin.json" > "$$file.tmp"
+          chown 1883:1883 "$$file.tmp"
+          mv "$$file.tmp" "$$file"
+        fi
+        exec mosquitto -c /etc/aerosentinel/mosquitto.conf
     ports:
       - "${MQTT_PORT:-8883}:8883"
     configs:
       - source: mosquitto
         target: /etc/aerosentinel/mosquitto.conf
-      - source: mqtt_acl
-        target: /etc/aerosentinel/acl
-        uid: "1883"
-        gid: "1883"
-        mode: 0440
     volumes:
       - ./broker-certs:/broker-certs:ro
       - mqtt-data:/mosquitto/data
@@ -38,14 +48,16 @@ services:
       broker:
         condition: service_started
     ports:
-      - "127.0.0.1:1833:1833"
+      - "1833:1833"
     environment:
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
-      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      SECURE_COOKIE: ${SECURE_COOKIE:-true}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}
+      MQTT_PUBLIC_PORT: ${MQTT_PORT:-8883}
       MQTT_HOST: broker
       MQTT_PORT: 8883
       CERT_DIR: /certs
@@ -59,23 +71,12 @@ configs:
   mosquitto:
     content: |
       listener 8883
-      cafile /broker-certs/ca.crt
       certfile /broker-certs/server.crt
       keyfile /broker-certs/server.key
-      require_certificate true
-      use_identity_as_username true
+      require_certificate false
       allow_anonymous false
-      acl_file /etc/aerosentinel/acl
+      plugin /usr/lib/mosquitto_dynamic_security.so
+      plugin_opt_config_file /mosquitto/data/security.json
       persistence true
       persistence_location /mosquitto/data/
       log_dest stdout
-  mqtt_acl:
-    content: |
-      pattern write aerosentinel/sensors/%u/events
-      pattern write aerosentinel/sensors/%u/health
-      pattern read aerosentinel/sensors/%u/acks
-
-      user manager
-      topic read aerosentinel/sensors/+/events
-      topic read aerosentinel/sensors/+/health
-      topic write aerosentinel/sensors/+/acks

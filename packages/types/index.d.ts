@@ -2,6 +2,9 @@ export type NodeInfo = {
   device_id: string;
   zone_id: string;
   ip: string;
+  enabled: boolean;
+  enrolled_at: string | null;
+  token_expires: string | null;
   last_seen: string | null;
   pending: number | null;
 };

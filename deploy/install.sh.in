@@ -5,130 +5,156 @@ app='@app@'
 version='@version@'
 repository='@repository@'
 revision='@revision@'
-checksum='@checksum@'
 
 fail() {
   echo "$*" >&2
   exit 1
 }
 
-# Include hidden files and dangling symlinks in the emptiness check.
+# Lock the directory itself, so the lock never appears in the file check.
+exec 9<.
+flock -n 9 || fail "An installation is already running here."
 unset GLOBIGNORE
 shopt -s nullglob dotglob
-entries=(*)
-(( ${#entries[@]} == 0 )) || fail "Run this installer from an empty directory."
+for entry in *; do
+  [[ "$entry" -ef "${BASH_SOURCE[0]}" ]] && continue
+  read -r -p "Other files exist in $PWD. Continue and update the application configuration? [y/N] " answer || exit 1
+  [[ $answer =~ ^([Yy]|[Yy][Ee][Ss])$ ]] || exit 1
+  break
+done
 shopt -u nullglob dotglob
+for path in docker-compose.yml .env certs broker-certs; do
+  [[ ! -L $path ]] || fail "Refusing to replace a symlink: $path"
+done
 
-source_dir=${1:-}
-[[ $source_dir == /* || $source_dir =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.@-]*:/ ]] ||
-  fail "First argument must be an absolute certificate path or user@host:/path."
-if [[ $app == sensor ]]; then
-  [[ $# == 4 ]] || fail "Usage: bash install-sensor.sh CERT_ROOT MQTT_HOST DEVICE_ID ZONE_ID"
-  host=$2
-  device=$3
-  zone=$4
-  [[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid broker host"
-  [[ $device =~ ^[a-zA-Z0-9_-]{1,64}$ && $device != manager ]] || fail "Invalid device ID"
-  [[ $zone =~ ^[a-zA-Z0-9_-]{1,64}$ ]] || fail "Invalid zone ID"
+if [[ $app == manager ]]; then
+  [[ $# == 1 ]] || fail "Usage: bash install-manager.sh LAN_IP_OR_DNS"
+  host=$1
 else
-  [[ $# == 1 ]] || fail "Usage: bash install-manager.sh CERT_ROOT"
+  [[ $# == 2 ]] || fail "Usage: bash install-sensor.sh MANAGER_HOST ENROLLMENT_TOKEN"
+  host=$1
+  pin=${2%%.*}
+  token=${2#*.}
+  [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[0-9a-f]{64}$ ]] || fail "Invalid enrollment token"
 fi
+[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Specify an IP address or DNS hostname"
 
-# Competing installers cannot both acquire the same staging directory.
-mkdir .installing
-trap 'rm -rf -- .installing' EXIT
-stage=$PWD/.installing
-path="deploy/$app/compose.yaml"
-if [[ -n ${GH_TOKEN:-} ]]; then
-  gh api -H 'Accept: application/vnd.github.raw+json' \
-    "repos/$repository/contents/$path?ref=$revision" > "$stage/source.yaml"
-else
-  curl -fsSL --proto '=https' "https://raw.githubusercontent.com/$repository/$revision/$path" \
-    -o "$stage/source.yaml"
-fi
-actual=$(sha256sum < "$stage/source.yaml")
-[[ ${actual%% *} == "$checksum" ]] || fail "Compose checksum mismatch"
-
+stage=$(mktemp -d "$PWD/.installing.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+download() {
+  local path=$1 dest=$2 checksum=$3 actual
+  if [[ -n ${GH_TOKEN:-} ]]; then
+    gh api -H 'Accept: application/vnd.github.raw+json' \
+      "repos/$repository/contents/$path?ref=$revision" > "$dest"
+  else
+    curl -fsSL --proto '=https' "https://raw.githubusercontent.com/$repository/$revision/$path" -o "$dest"
+  fi
+  actual=$(sha256sum < "$dest")
+  [[ ${actual%% *} == "$checksum" ]] || fail "Checksum mismatch for $path"
+}
+download "deploy/$app/compose.yaml" "$stage/source.yaml" '@checksum@'
 owner=${repository%%/*}
 image="ghcr.io/${owner,,}/aerosentinel-$app:$version"
 sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
   "$stage/source.yaml" > "$stage/docker-compose.yml"
 envfile="$stage/.env"
-
-fetch_certificates() {
-  local folder=$1 target=$2 role=$3 identity=$4 file
-  local dest="$stage/$target"
-  mkdir "$dest"
-  for file in ca.crt "$role.crt" "$role.key"; do
-    if [[ $source_dir == /* ]]; then
-      cp -- "$source_dir/$folder/$file" "$dest/$file"
-    else
-      scp -q -o StrictHostKeyChecking=yes "$source_dir/$folder/$file" "$dest/$file"
-    fi
-    chmod 600 "$dest/$file"
-  done
-  openssl pkey -in "$dest/$role.key" -pubout -out "$stage/key.pub"
-  openssl x509 -in "$dest/$role.crt" -pubkey -noout > "$stage/cert.pub"
-  cmp -s "$stage/key.pub" "$stage/cert.pub" || fail "Key mismatch in $folder"
-  if [[ $role == server ]]; then
-    openssl verify -CAfile "$dest/ca.crt" -purpose sslserver -verify_hostname broker "$dest/server.crt"
-  else
-    openssl verify -CAfile "$dest/ca.crt" -purpose sslclient "$dest/client.crt"
-    subject=$(openssl x509 -in "$dest/client.crt" -noout -subject -nameopt RFC2253)
-    [[ ,${subject#subject=}, == *",CN=$identity,"* ]] || fail "Expected client CN=$identity"
-  fi
-}
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
+unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID MOCK_INTERVAL_SECONDS
+compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
 
 if [[ $app == manager ]]; then
-  fetch_certificates broker-certs broker-certs server broker
-  fetch_certificates certs certs client manager
-  cmp -s "$stage/certs/ca.crt" "$stage/broker-certs/ca.crt" || fail "CA mismatch"
-  database_password=$(openssl rand -hex 32)
-  admin_password=$(openssl rand -hex 32)
-  cat > "$envfile" <<ENV
-MANAGER_VERSION=$version
-MQTT_PORT=8883
-POSTGRES_PASSWORD=$database_password
-ADMIN_USER=admin
-ADMIN_PASSWORD=$admin_password
-SECURE_COOKIE=true
-ENV
+  if [[ -f .env ]] && grep -q '^POSTGRES_PASSWORD=.' .env; then
+    grep -q '^ADMIN_PASSWORD=.' .env || fail "Missing existing administrator password"
+    sed '/^MANAGER_VERSION=/d; /^MQTT_HOST=/d' .env > "$envfile"
+  else
+    db=$(openssl rand -hex 32)
+    admin=$(openssl rand -hex 32)
+    printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=admin\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
+  fi
+  echo "MANAGER_VERSION=$version" >> "$envfile"
+  if ! grep -q '^MQTT_PASSWORD=.' "$envfile"; then
+    password=$(openssl rand -hex 32)
+    echo "MQTT_PASSWORD=$password" >> "$envfile"
+  fi
+  if [[ ! -f certs/server.crt ]]; then
+    download deploy/manager/mqtt-certs.sh "$stage/generate.sh" '@helper@'
+    bash "$stage/generate.sh" "$stage" "$host"
+    if [[ -n '@brokerCert@' ]]; then
+      # Site-issued certificates require the matching private key on this host.
+      key=${BROKER_KEY:-broker-certs/server.key}
+      [[ -r $key ]] || fail "Set BROKER_KEY to the local key matching the published broker certificate."
+      download deploy/manager/broker.crt "$stage/broker-certs/server.crt" '@brokerCert@'
+      download deploy/manager/broker-ca.crt "$stage/site-ca.crt" '@brokerCa@'
+      server="$stage/broker-certs/server.crt"
+      cp "$key" "$stage/broker-certs/server.key"
+      openssl pkey -in "$key" -pubout > "$stage/key.pub"
+      openssl x509 -in "$server" -pubkey -noout > "$stage/cert.pub"
+      cmp -s "$stage/key.pub" "$stage/cert.pub" || fail "Broker key mismatch"
+      verify=(-verify_hostname "$host")
+      if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then verify=(-verify_ip "$host"); fi
+      openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" -verify_hostname broker "$server"
+      openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
+      cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
+    fi
+  fi
 else
-  fetch_certificates "sensors/$device" certs client "$device"
-  cat > "$envfile" <<ENV
-SENSOR_VERSION=$version
-MQTT_HOST=$host
-MQTT_PORT=8883
-DEVICE_ID=$device
-ZONE_ID=$zone
-MOCK_INTERVAL_SECONDS=60
-ENV
+  command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
+  # Complete downloads before consuming the single-use token.
+  printf 'MQTT_HOST=%s\nMQTT_PASSWORD=pending\n' "$host" > "$envfile"
 fi
 
-# Use explicit files so an inherited Compose configuration cannot redirect the install.
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
-unset MQTT_HOST MQTT_PORT DEVICE_ID ZONE_ID MOCK_INTERVAL_SECONDS
-compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
 images=$("${compose[@]}" config --images)
 grep -Fxq "$image" <<< "$images" || fail "Pinned image missing from Compose"
 "${compose[@]}" pull
 
-# Set container ownership without requiring the operator to be the container UID.
-set_owner() {
+if [[ $app == sensor ]]; then
+  url="https://$host:1833"
+  if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
+  mkdir "$stage/certs"
+  # Authenticate the first CA download with the HTTPS public key from the UI.
+  curl -fsSk --pinnedpubkey "sha256//$pin" "$url/mqtt-ca.crt" -o "$stage/certs/ca.crt"
+  printf '{"token":"%s"}' "$token" | curl -fsS --cacert "$stage/certs/ca.crt" \
+    --pinnedpubkey "sha256//$pin" -H 'Content-Type: application/json' -H 'X-AeroSentinel: 1' \
+    --data-binary @- "$url/api/enroll" -o "$stage/response.json"
+  python3 - "$stage/response.json" "$version" "$host" > "$envfile" <<'PY'
+import json, re, sys
+with open(sys.argv[1]) as response:
+    data = json.load(response)
+for field in ("device_id", "zone_id"):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", data[field]):
+        raise ValueError(field)
+if not re.fullmatch(r"[0-9a-f]{64}", data["password"]) or not 1 <= int(data["port"]) <= 65535:
+    raise ValueError("Invalid MQTT credentials")
+print("SENSOR_VERSION=" + sys.argv[2])
+print("MQTT_HOST=" + sys.argv[3])
+print("MQTT_PORT=" + str(int(data["port"])))
+print("MQTT_PASSWORD=" + data["password"])
+print("DEVICE_ID=" + data["device_id"])
+print("ZONE_ID=" + data["zone_id"])
+print("MOCK_INTERVAL_SECONDS=60")
+PY
+fi
+
+# Use the pulled image to set file ownership for the service UID.
+install_certs() {
   local folder=$1 uid=$2
   docker run --rm --network none --user 0 --entrypoint /bin/sh \
     -v "$stage/$folder:/credentials" "$image" -ec 'chown "$1" /credentials/*' sh "$uid"
   chmod 711 "$stage/$folder"
+  if [[ -e $folder ]]; then mv -T "$folder" "$backup/$folder"; fi
+  mv -T "$stage/$folder" "$folder"
 }
-set_owner certs 1000
-if [[ $app == manager ]]; then
-  set_owner broker-certs 1883
-  mv "$stage/broker-certs" .
-fi
-mv "$envfile" "$stage/docker-compose.yml" "$stage/certs" .
-echo "Configuration installed. To retry startup, run docker compose up -d --wait"
+backup=$(mktemp -d "$PWD/.previous.XXXXXXXX")
+for file in .env docker-compose.yml; do
+  if [[ -f $file ]]; then cp "$file" "$backup/"; fi
+done
+if [[ -d $stage/broker-certs ]]; then install_certs broker-certs 1883; fi
+if [[ -d $stage/certs ]]; then install_certs certs 1000; fi
+mv -T "$envfile" .env
+mv -T "$stage/docker-compose.yml" docker-compose.yml
+rmdir "$backup" 2>/dev/null || echo "Previous configuration saved in $backup"
 docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90
 echo "Installed $app $version in $PWD"
 if [[ $app == manager ]]; then
-  echo "The admin password is in .env. Keep that file private."
+  echo "Open https://$host:1833 using certs/ca.crt as the trust anchor. See ADMIN_PASSWORD in .env."
 fi

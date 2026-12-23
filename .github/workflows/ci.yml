@@ -33,6 +33,7 @@ jobs:
           POSTGRES_PASSWORD: validation-only
           ADMIN_PASSWORD: validation-only
           MQTT_HOST: broker
+          MQTT_PASSWORD: validation-only
           SENSOR_VERSION: test
           MANAGER_VERSION: test
         run: |

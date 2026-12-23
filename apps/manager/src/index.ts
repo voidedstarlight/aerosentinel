@@ -1,11 +1,13 @@
+import { readFileSync } from "node:fs";
+import { deviceAccess } from "./devices";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
 import serve from "@fastify/static";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, createHash, X509Certificate } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
-import { db, initialize, subscribe, nodeSchema, identifier } from "./store";
+import { db, initialize, subscribe, deviceId, nodeSchema, identifier } from "./store";
 
 type User = { username: string; admin: boolean };
 declare module "fastify" {
@@ -42,7 +44,21 @@ async function start() {
     );
 
   const broker = subscribe();
-  const app = Fastify({ bodyLimit: 16384 });
+  const devices = deviceAccess(broker);
+  const certDir = process.env.CERT_DIR || "certs";
+  const https = {
+    cert: readFileSync(join(certDir, "server.crt")),
+    key: readFileSync(join(certDir, "server.key")),
+  };
+  const pin = createHash("sha256")
+    .update(
+      new X509Certificate(https.cert).publicKey.export({
+        type: "spki",
+        format: "der",
+      }),
+    )
+    .digest("base64");
+  const app = Fastify({ bodyLimit: 16384, https });
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   await app.register(serve, { root: join(__dirname, "public") });
@@ -63,7 +79,7 @@ async function start() {
     res.header("Cache-Control", "no-store");
     if (req.method !== "GET" && req.headers["x-aerosentinel"] !== "1")
       return res.code(403).send({ error: "Missing request header" });
-    if (req.routeOptions.url === "/api/login") return;
+    if (["/api/login", "/api/enroll"].includes(req.routeOptions.url)) return;
     const { rows } = await db.query(
       `SELECT username,admin FROM sessions JOIN users USING(username)
       WHERE digest=$1 AND expires>now()`,
@@ -113,6 +129,36 @@ async function start() {
       return res.code(409).send({ error: "Username in use" });
     return {};
   });
+  app.get("/mqtt-ca.crt", async (_, res) =>
+    res
+      .type("application/x-pem-file")
+      .send(readFileSync(join(certDir, "ca.crt"))),
+  );
+  app.post(
+    "/api/enroll",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, res) => {
+      const { token } = z
+        .object({ token: z.string().regex(/^[a-f0-9]{64}$/) })
+        .parse(req.body);
+      return {
+        ...(await devices.enroll(token)),
+        port: Number(process.env.MQTT_PUBLIC_PORT || 8883),
+      };
+    },
+  );
+  app.post("/api/nodes/:device/:action", async (req, res) => {
+    if (!req.user.admin)
+      return res.code(403).send({ error: "Administrator required" });
+    const { device, action } = z
+      .object({
+        device: deviceId,
+        action: z.enum(["token", "rotate", "disable"]),
+      })
+      .parse(req.params);
+    const token = await devices.manage(device, action);
+    return { token: token && pin + "." + token };
+  });
   app.put("/api/nodes", async (req, res) => {
     if (!req.user.admin)
       return res.code(403).send({ error: "Administrator required" });
@@ -126,7 +172,7 @@ async function start() {
   });
   app.get("/api/dashboard", async (req) => {
     const nodes = await db.query(
-      "SELECT device_id,zone_id,host(ip) ip,last_seen,pending FROM nodes ORDER BY device_id",
+      "SELECT device_id,zone_id,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
     );
     const cases = await db.query(`SELECT i.*,
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,

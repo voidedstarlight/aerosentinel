@@ -23,6 +23,7 @@ class Settings(BaseModel):
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     interval: int = Field(ge=0)
+    password: str = ""
     certs: Path
     database: Path
 
@@ -34,6 +35,7 @@ class Settings(BaseModel):
             host=os.getenv("MQTT_HOST", "broker"),
             port=os.getenv("MQTT_PORT", "8883"),
             interval=os.getenv("MOCK_INTERVAL_SECONDS", "60"),
+            password=os.environ["MQTT_PASSWORD"],
             certs=os.getenv("CERT_DIR", "certs"),
             database=os.getenv("DB_PATH", "events.sqlite3"),
         )
@@ -125,6 +127,7 @@ class Node:
             try:
                 async with aiomqtt.Client(
                     self.config.host, self.config.port, identifier=self.config.device,
+                    username=self.config.device, password=self.config.password,
                     protocol=aiomqtt.ProtocolVersion.V5, tls_context=tls,
                 ) as client:
                     await client.subscribe(self.topic + "/acks", qos=1)
@@ -149,7 +152,6 @@ class Node:
 async def lifespan(app):
     config = Settings.load()
     tls = ssl.create_default_context(cafile=str(config.certs / "ca.crt"))
-    tls.load_cert_chain(config.certs / "client.crt", config.certs / "client.key")
     with closing(sqlite3.connect(config.database)) as db:
         node = app.state.node = Node(config, db)
         async with asyncio.TaskGroup() as tasks:

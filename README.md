@@ -53,165 +53,101 @@ Sensor tests check the Python payloads against them.
 
 ### Install from a release
 
-Download the installer to a directory outside the intended installation
-directory. Run it with Bash on Linux with Docker Compose 2.23.1+, curl,
-OpenSSL, and standard Linux utilities. Each installer requires an empty
-directory, including hidden files. For private repositories authenticate
-GitHub CLI and export `GH_TOKEN` with repository read access. For private
-images use `docker login ghcr.io` with package read access.
+Use the Bash installers on Linux with Docker Compose 2.23.1+, OpenSSL,
+curl, flock and standard Linux tools. The Pi also needs Python 3. For
+private repositories install GitHub CLI and export `GH_TOKEN` with
+repository read access. For private packages use `docker login ghcr.io`.
 
-Provision certificates once using the MQTT instructions below. The first
-argument is the certificate root, either an absolute local path or an SSH
-source with an absolute path. Verify the SSH host key in advance. The manager
-pulls `broker-certs/{ca.crt,server.crt,server.key}` and
-`certs/{ca.crt,client.crt,client.key}`. Each Pi pulls only the three client
-files in `sensors/<DEVICE_ID>/`. Publish these files to private staging
-storage with access restricted per device. Keep the CA signing key offline.
+Run each script from its installation directory. If the script is the only
+file, installation starts immediately. If anything else is present, including
+hidden files, confirm with `y` or `yes`. Enter or EOF cancels. The installer
+backs up configuration it replaces in a private `.previous.*` directory.
+Keep that backup private because it can contain passwords and keys.
 
-On the campus server:
+**Manager**
 
-```bash
-mkdir manager && cd manager
-bash ~/Downloads/install-manager.sh deploy@provision.example:/srv/mqtt
-```
-
-On the Pi, supply the broker LAN hostname matching the server certificate,
-the device ID and the observation zone:
+Download `install-manager.sh` from the release. Pass the LAN IP address or
+DNS name used by the sensors and staff. Use a stable address.
 
 ```bash
-mkdir sensor && cd sensor
-bash ~/Downloads/install-sensor.sh pi07@provision.example:/srv/mqtt mqtt.campus.example pi07 east-yard
+bash install-manager.sh 192.168.1.100
 ```
 
-The scripts fetch the Compose definition at the release commit, verify
-its SHA-256 checksum, pin the app image in `docker-compose.yml`, write
-a private `.env`, verify certificates, pull images and start services.
-The manager generates independent random PostgreSQL and admin passwords.
-Read `ADMIN_PASSWORD` in its `.env` to sign in as `admin` over HTTPS.
-Register the device ID and zone in Edge nodes. Check the sensor's
-`http://127.0.0.1:1832/health` for `mqtt_connected`. If startup fails after
-installation, correct the configuration and run `docker compose up -d --wait`
-in place. Use the manual deployment instructions for upgrades.
+The installer fetches the Compose file and the certificate generator from
+the release commit and verifies their checksums. It issues different TLS
+server certificates for Mosquitto and Fastify locally. Broker SANs include
+`broker` and the supplied LAN address. The temporary CA signing key is
+discarded. The server certificates last 825 days. The manager keeps
+`certs/ca.crt` as the public trust anchor. Securely transfer this file from
+the manager host to administrator workstations and trust it in the browser
+before signing in at `https://192.168.1.100:1833` with the admin password
+from `.env`. The installer preserves existing manager passwords and certificates
+on upgrades. Changing the LAN name or renewing these certificates requires
+reissuing them and redistributing the new public CA.
 
-### Manual deployment
+For a site-issued broker certificate, include the public PEM files
+`deploy/manager/broker.crt` and `deploy/manager/broker-ca.crt` in the release
+commit. Use a leaf signed directly by that CA with SANs for both `broker` and
+the LAN address. On first install the script automatically downloads and
+checks both files. Supply the matching private key on the manager host via
+`BROKER_KEY=/secure/path/server.key` or `broker-certs/server.key`. Keep this
+key outside Git. Releases without the public pair use local issuance.
 
-Copy `deploy/manager` to the campus server and `deploy/sensor` to each Pi.
-Run the matching Bash snippet in the copied directory on first setup.
-Each snippet creates a private `.env` and refuses to overwrite an existing one.
-Keep the database password stable across upgrades.
+**Sensor**
 
-**Campus server (`deploy/manager/compose.yaml`)**
-
-Generate separate database and administrator passwords, then edit `.env`
-to set `MANAGER_VERSION`. Docker Compose 2.23.1+ runs the manager, PostgreSQL
-and Mosquitto together. The manager connects to `broker:8883` internally.
-The server's `MQTT_PORT` sets the published TCP port for the Pis (default 8883).
+In **Edge nodes**, add the device ID, IP address and zone. Reserve `manager`
+and `incident-manager` for the server. Choose **Generate enrollment token**
+and run the displayed command on that Pi with its downloaded installer.
 
 ```bash
-(
-  set -eC
-  umask 077
-  db=$(openssl rand -hex 32)
-  admin=$(openssl rand -hex 32)
-  sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$db/" \
-      -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$admin/" .env.example > .env
-)
+bash install-sensor.sh 192.168.1.100 'TOKEN_FROM_MANAGER'
 ```
 
-**Sensor (`deploy/sensor/compose.yaml`)**
+Use the same LAN address that you used to install the manager. Tokens expire
+after 15 minutes and can be redeemed once. A new token cancels the previous
+one. Handle the entire command as a secret. Its public key pin authenticates
+the initial CA download. The installer then verifies the HTTPS server and
+exchanges the token for the device ID, zone, MQTT port and a random password.
+The Pi stores the public CA in `certs/ca.crt` and credentials in `.env`.
+Inspect `http://127.0.0.1:1832/health` locally for `mqtt_connected`.
 
-The sensor authenticates to MQTT with a client certificate and needs no
-password. Create its environment file, then set `SENSOR_VERSION`, `MQTT_HOST`,
-`DEVICE_ID` and `ZONE_ID` for this Pi. Set `MQTT_HOST` to the campus server's
-LAN DNS name or IP address and `MQTT_PORT` to the published broker port.
+Mosquitto Dynamic Security binds each MQTT username to its device ID and
+client ID. Each sensor can publish its own events and heartbeat and subscribe
+to its own acknowledgments. The manager provisions the broker account when
+the token is redeemed. **Rotate credentials** disconnects the device now and
+issues a replacement enrollment token. **Disable node** disconnects it and
+cancels pending enrollment. Redeeming a fresh admin-issued token restores
+access. After changing a zone, re-enroll the sensor to apply it. The dashboard
+marks a heartbeat older than 90 seconds offline.
 
-```bash
-(umask 077; set -C; cat .env.example > .env)
-```
+**Existing installations**
 
-**MQTT certificates**
+Run the manager installer in the existing deployment directory and confirm
+the prompt. Preserve the database volume, broker volume and manager `.env`.
+Back up these files and volumes before migration. The first server-only TLS
+installation replaces the old client-certificate configuration. Enroll each
+Pi using its existing device ID. Keep the original Compose project names so
+the database and pending observations stay attached. If deployment fails
+after writing the configuration, fix the reported issue and run
+`docker compose -f docker-compose.yml up -d --wait`. If a token was consumed
+during an interrupted installation, generate another one.
 
-Use a dedicated MQTT certificate authority. Install the following files
-relative to each Compose file. Keep private keys readable only by the service
-account and keep the CA signing key off the hosts.
-
-| Host | Directory | Files and identity |
-| --- | --- | --- |
-| Campus server | `broker-certs/` | `ca.crt`, `server.crt`, `server.key` readable by UID 1883. Include both `DNS:broker` and the LAN DNS name or IP used by sensors in the certificate SANs. |
-| Campus server | `certs/` | `ca.crt`, `client.crt`, `client.key` readable by UID 1000. Use client certificate CN `manager`. |
-| Each Pi | `certs/` | `ca.crt`, `client.crt`, `client.key` readable by UID 1000. Use a unique client certificate with CN equal to `DEVICE_ID`. |
-
-Mosquitto uses the client certificate CN for topic permissions. Reserve
-`manager` for the incident manager. Sensors publish events and health and
-receive acknowledgments under their own device ID. Register each device
-and zone in the manager. The broker stores persistent data in `mqtt-data`.
-
-If both services report missing `ca.crt`, check the host paths beside the
-Compose file. Docker can create empty directories for missing bind mounts.
-For an existing deployment restore the files above from the original CA
-and device backups. Replacing the CA requires reprovisioning every client.
-
-For a fresh installation, run the repository helper on a trusted CA workstation
-with Bash and OpenSSL. Replace the example with the exact DNS name used by
-the Pis, or use `IP:192.0.2.10` for an IP address. From the repository root:
-
-```bash
-bash deploy/manager/mqtt-certs.sh "$HOME/aerosentinel-ca" init DNS:mqtt.campus.example
-bash deploy/manager/mqtt-certs.sh "$HOME/aerosentinel-ca" sensor pi07
-```
-
-Repeat the second command for each unique device ID. The helper refuses
-to overwrite existing directories. Protect the CA directory and back it up
-securely. The CA key is unencrypted. Leaf certificates expire after 365 days.
-
-Securely transfer only the generated `broker-certs/` and `certs/` directories
-to a private staging directory on the server. From the directory containing
-the manager Compose file, install the files for standard Linux Docker:
-
-```bash
-stage="$HOME/mqtt-staging"
-sudo install -d -m 700 -o 1883 broker-certs
-sudo install -m 600 -o 1883 "$stage"/broker-certs/{ca.crt,server.crt,server.key} broker-certs/
-sudo install -d -m 700 -o 1000 certs
-sudo install -m 600 -o 1000 "$stage"/certs/{ca.crt,client.crt,client.key} certs/
-```
-
-Transfer each Pi's `sensors/<DEVICE_ID>/` certificate files to that Pi's
-`certs/` directory using the same UID 1000 permissions. Keep `ca.key` on the
-CA workstation. Recreate the containers after restoring or replacing files
-with `docker compose up -d --force-recreate broker manager` on the server.
-
-**Start each deployment**
-
-Sign in with
-`docker login ghcr.io` using package read access for private images.
-
-```sh
-docker compose pull
-docker compose up -d
-```
-
-For upgrades or rollback, update the version and repeat after checking
-database compatibility. Back up PostgreSQL before upgrades. For locally
-loaded images use `docker compose up --pull never -d` with PostgreSQL
-already available. Deployment Compose files need no source checkout.
-When migrating existing installations, move the old environment files and
-certificates with each deployment and retain the Compose project names to
-reuse named volumes.
+For manual builds, run `bash deploy/manager/mqtt-certs.sh deploy/manager HOST`
+once with your LAN address. Grant UID 1883 read and directory access to
+`broker-certs/` and UID 1000 access to `certs/`. Copy the manager environment
+example to `.env` beside its Compose file. Set the image version and use
+`openssl rand -hex 32` separately for each password. The broker initializes
+its persistent security database from `MQTT_PASSWORD` on first startup.
+Start with `docker compose up -d` from that directory.
 
 ### Port inventory
 
-These ports apply to builds from the current source. The original `v0.1.0` images use the previous ports. Rebuild both images and update the Compose version settings together.
-
-All ports use TCP. The standalone Pi and sensor demo publish HTTP on
-`127.0.0.1:1832`. The server and integrated demo publish HTTP on
-`127.0.0.1:1833` for both API and website. The integrated demo keeps the
-sensor's port 1832 internal. There is no separate frontend listener.
-PostgreSQL listens internally on 5432. The campus server publishes MQTT
-over mutual TLS on 8883 by default. Allow this port from the sensor LAN.
-The local demo keeps its broker internal.
-Terminate HTTPS at a reverse proxy for LAN access and enable secure cookies.
-For direct loopback HTTP testing set `SECURE_COOKIE=false`.
+| Service | TCP port | Exposure |
+| --- | --- | --- |
+| Fastify website, API and enrollment | 1833 | HTTPS on LAN, loopback in local demo |
+| Mosquitto | 8883 | Server-side TLS on LAN, internal in local demo |
+| PostgreSQL | 5432 | Internal |
+| Sensor FastAPI | 1832 | Loopback on the Pi, internal in integrated demo |
 
 The current mock deployment uses a single database owner and a shared
 reviewer queue. Set up restricted database permissions, case assignments
@@ -242,9 +178,9 @@ Start the stack with Docker Compose v2.
 docker compose --env-file .env -f deploy/local/compose.yaml up --build -d
 ```
 
-Visit [the manager](http://127.0.0.1:1833) and sign in as `admin` with the
+Visit [the manager](https://127.0.0.1:1833) and sign in as `admin` with the
 generated `ADMIN_PASSWORD`. The demo includes PostgreSQL, Mosquitto with
-temporary mutual TLS certificates, and the mock sensor. It uses separate
+local demo credentials and server certificates, and the mock sensor. It uses separate
 volumes from the deployment and standalone sensor demo.
 
 1. In **Edge nodes**, add device `pi07`, zone `east-yard`, and a test IP such
@@ -280,14 +216,14 @@ npm run build
 
 TypeScript compiles `apps/manager` into `dist/manager`. Rspack builds `apps/web`
 into `dist/manager/public`, served by `@fastify/static`. For `npm start`, export
-`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `ADMIN_PASSWORD`, `MQTT_HOST`
+`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `ADMIN_PASSWORD`, `MQTT_HOST`, `MQTT_PASSWORD`
 and `CERT_DIR` in the shell. Use PostgreSQL with pgcrypto available.
 Run `npm run setup` then `npm test` for manager type checking and sensor tests.
 
 ## Standalone sensor
 
 The npm workspace in `apps/sensor` runs a FastAPI mock of a fixed campus sensor.
-It publishes synthetic surface temperatures and health over MQTT 5 with mutual
+It publishes synthetic surface temperatures and health over MQTT 5 with server-side
 TLS. It has no camera access, media uploads or flight controls. Keep these
 events on a test broker or in a test environment.
 
@@ -306,8 +242,7 @@ curl -X POST http://127.0.0.1:1832/events
 curl -H 'Content-Type: application/json' -d '{"value":68.2}' http://127.0.0.1:1832/events
 ```
 
-The demo starts a private Mosquitto broker and generates 30-day certificates
-for the broker and pi07. It publishes a 72.4 °C reading at startup and every
+The demo starts a private Mosquitto broker and generates a server certificate. It publishes a 72.4 °C reading at startup and every
 60 seconds. Set `MOCK_INTERVAL_SECONDS=0` before launching for manual triggers
 only. Visit [FastAPI docs](http://127.0.0.1:1832/docs) locally on the Pi.
 The API binds to host loopback and the broker has no published host port.
@@ -317,7 +252,7 @@ from a second terminal or wait for the next automatic sample.
 
 ```sh
 docker compose exec broker mosquitto_sub -h broker -p 8883 -V mqttv5 -q 1 \
-  --cafile /server/ca.crt --cert /server/client.crt --key /server/client.key \
+  --cafile /server/ca.crt -u manager -P demo-manager \
   -t 'aerosentinel/sensors/pi07/#' -v
 ```
 
@@ -327,7 +262,7 @@ subscriber with Ctrl+C.
 
 ```sh
 docker compose exec broker mosquitto_pub -h broker -p 8883 -V mqttv5 -q 1 \
-  --cafile /server/ca.crt --cert /server/client.crt --key /server/client.key \
+  --cafile /server/ca.crt -u manager -P demo-manager \
   -t aerosentinel/sensors/pi07/acks \
   -m '{"device_id":"pi07","event_id":"EVENT_ID","status":"accepted"}'
 curl http://127.0.0.1:1832/health
@@ -364,5 +299,5 @@ and retry indefinitely, including when the demo is running unattended.
 From the repository root on Linux with npm and Python 3.11+ with venv, run
 `npm ci`, `npm run setup`, then `npm test`. Tests use temporary databases and
 need no broker. For a host process, export the broker settings in your shell,
-provide the same certificates, and run `npm run sensor`. Compose reads the
+provide the public CA and MQTT_PASSWORD, and run `npm run sensor`. Compose reads the
 `.env` file automatically. The host process reads exported variables only.

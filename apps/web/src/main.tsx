@@ -77,6 +77,39 @@ function App() {
     [selected, select] = useState<number>(),
     [edit, open] = useState<Partial<NodeInfo>>(),
     [filter, filterBy] = useState("All");
+  const [enrollment, showEnrollment] = useState<{
+    device: string;
+    token: string;
+  }>();
+  const [busy, setBusy] = useState(false);
+  async function manage(
+    device: string,
+    action: "token" | "disable" | "rotate",
+  ) {
+    if (
+      action !== "token" &&
+      !window.confirm(
+        action === "disable"
+          ? "Disconnect " + device + " and revoke its access?"
+          : "Disconnect " +
+              device +
+              " now? Run the installer with the new token to reconnect.",
+      )
+    )
+      return;
+    fail("");
+    showEnrollment(undefined);
+    setBusy(true);
+    try {
+      const { token } = await api("nodes/" + device + "/" + action, {});
+      if (token) showEnrollment({ device, token });
+      await load();
+    } catch (err) {
+      fail((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function api(url: string, body?: object, method = "POST") {
     const response = await fetch(
       "/api/" + url,
@@ -91,7 +124,10 @@ function App() {
           }
         : {},
     );
-    if (response.status === 401) set(null);
+    if (response.status === 401) {
+      set(null);
+      showEnrollment(undefined);
+    }
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
     return result;
@@ -411,8 +447,96 @@ function App() {
                 <p>
                   {n.ip} · {n.zone_id}
                 </p>
-                Last heartbeat {n.last_seen ? date(n.last_seen) : "never"} ·
-                Pending {n.pending ?? "—"}
+                <div className="row">
+                  <span
+                    className={
+                      "badge " +
+                      (n.enabled &&
+                      n.last_seen &&
+                      Date.now() - Date.parse(n.last_seen) < 90000
+                        ? "live"
+                        : "")
+                    }
+                  >
+                    {!n.enabled
+                      ? "Disabled"
+                      : n.last_seen
+                        ? Date.now() - Date.parse(n.last_seen) < 90000
+                          ? "Online"
+                          : "Offline"
+                        : n.enrolled_at
+                          ? "Awaiting heartbeat"
+                          : "Awaiting enrollment"}
+                  </span>
+                  <span>
+                    Last heartbeat {n.last_seen ? date(n.last_seen) : "never"} ·
+                    Pending {n.pending ?? "—"}
+                  </span>
+                </div>
+                {user.admin && (
+                  <>
+                    <div className="device-actions">
+                      <button
+                        disabled={busy}
+                        onClick={() => manage(n.device_id, "token")}
+                      >
+                        Generate enrollment token
+                      </button>
+                      {n.enabled && (
+                        <button
+                          disabled={busy}
+                          onClick={() => manage(n.device_id, "rotate")}
+                        >
+                          Rotate credentials
+                        </button>
+                      )}
+                      {(n.enabled ||
+                        (n.token_expires &&
+                          Date.parse(n.token_expires) > Date.now())) && (
+                        <button
+                          className="revoke"
+                          disabled={busy}
+                          onClick={() => manage(n.device_id, "disable")}
+                        >
+                          {n.enabled ? "Disable node" : "Cancel enrollment"}
+                        </button>
+                      )}
+                    </div>
+                    {n.token_expires &&
+                      Date.parse(n.token_expires) > Date.now() && (
+                        <article>
+                          <p>
+                            Single-use token expires {date(n.token_expires)}.
+                            Redeeming it replaces the password and enables this
+                            node.
+                          </p>
+                          {enrollment?.device === n.device_id && (
+                            <>
+                              <label>
+                                Sensor installation command
+                                <textarea
+                                  readOnly
+                                  onFocus={(e) => e.target.select()}
+                                  value={
+                                    "bash ~/Downloads/install-sensor.sh " +
+                                    window.location.hostname.replace(
+                                      /[\[\]]/g,
+                                      "",
+                                    ) +
+                                    " " +
+                                    enrollment.token
+                                  }
+                                />
+                              </label>
+                              <button onClick={() => showEnrollment(undefined)}>
+                                Hide token
+                              </button>
+                            </>
+                          )}
+                        </article>
+                      )}
+                  </>
+                )}
               </section>
             ))}
           </>

@@ -16,6 +16,7 @@ services:
       dockerfile: apps/sensor/Dockerfile
     depends_on: [broker]
     environment:
+      MQTT_PASSWORD: demo-pi07
       MQTT_HOST: broker
       CERT_DIR: /certs
       MOCK_INTERVAL_SECONDS: 30
@@ -54,6 +55,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
       SECURE_COOKIE: ${SECURE_COOKIE:-false}
       MQTT_HOST: broker
+      MQTT_PASSWORD: demo-manager
       MQTT_PORT: 8883
       CERT_DIR: /certs
     volumes:
@@ -63,4 +65,5 @@ volumes:
   manager:
   client:
   server:
+  security:
   data:

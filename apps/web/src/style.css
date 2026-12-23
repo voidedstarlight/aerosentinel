@@ -279,3 +279,15 @@ header button:hover {
     margin: 22px auto;
   }
 }
+.device-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.device-actions .revoke {
+  background: #97323c;
+}
+.device-actions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}

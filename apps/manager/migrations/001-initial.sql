@@ -15,3 +15,8 @@ CREATE TABLE IF NOT EXISTS assets (
 CREATE TABLE IF NOT EXISTS revisions (
       id serial PRIMARY KEY, incident_id int REFERENCES incidents, username text REFERENCES users,
       status text, note text, updated_at timestamptz DEFAULT now());
+ALTER TABLE nodes
+  ADD COLUMN IF NOT EXISTS enabled boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS enrolled_at timestamptz,
+  ADD COLUMN IF NOT EXISTS token_hash text UNIQUE,
+  ADD COLUMN IF NOT EXISTS token_expires timestamptz;

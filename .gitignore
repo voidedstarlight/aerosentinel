@@ -2,6 +2,8 @@ node_modules/
 .venv/
 __pycache__/
 .env
+.previous.*/
+.installing.*/
 *.sqlite3*
 certs/
 dist/

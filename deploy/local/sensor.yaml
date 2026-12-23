@@ -6,6 +6,7 @@ services:
     volumes:
       - ./broker:/demo:ro
       - server:/server
+      - ../manager/mqtt-certs.sh:/generate.sh:ro
       - client:/client
     tmpfs:
       - /tmp
@@ -14,10 +15,19 @@ services:
     depends_on:
       certificates:
         condition: service_completed_successfully
-    command: ["mosquitto", "-c", "/demo/mosquitto.conf"]
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s /mosquitto/data/security.json ]; then
+          cp /demo/security.json /mosquitto/data/security.json
+          chown 1883:1883 /mosquitto/data/security.json
+        fi
+        exec mosquitto -c /demo/mosquitto.conf
     volumes:
       - ./broker:/demo:ro
       - server:/server:ro
+      - security:/mosquitto/data
   sensor:
     build:
       context: ../..
@@ -29,6 +39,7 @@ services:
       ZONE_ID: east-yard
       MOCK_INTERVAL_SECONDS: ${MOCK_INTERVAL_SECONDS:-60}
       CERT_DIR: /certs
+      MQTT_PASSWORD: demo-pi07
       MQTT_HOST: broker
       MQTT_PORT: 8883
     depends_on:
@@ -38,6 +49,7 @@ services:
       - client:/certs:ro
       - data:/data
 volumes:
+  security:
   data:
   server:
   client:

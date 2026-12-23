@@ -1,53 +1,35 @@
 #!/usr/bin/env bash
-# Run on the CA workstation. Keep the private CA directory off deployment hosts.
+# Generate a site trust anchor and two independent server keys on first install.
 set -euo pipefail
 umask 077
-
-if [[ $# != 3 ]]; then
-  echo "Usage: $0 CA_DIRECTORY init DNS:hostname|IP:address  OR  $0 CA_DIRECTORY sensor DEVICE_ID" >&2
-  exit 2
-fi
 root=$1
-action=$2
-identity=$3
-
+host=$2
+if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then
+  san="IP:$host"
+else
+  san="DNS:$host"
+fi
+[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || exit 2
+mkdir "$root/broker-certs" "$root/certs"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -days 1825 -addext "subjectKeyIdentifier=hash" -subj "/CN=AeroSentinel Site CA" -addext "basicConstraints=critical,CA:TRUE" \
+  -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$tmp/ca.key" -out "$tmp/ca.crt"
 issue() {
-  local dir=$1 name=$2 cn=$3 usage=$4
-  mkdir "$dir"
+  local dest=$1 name=$2
   openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-    -subj "/CN=$cn" -keyout "$dir/$name.key" -out "$dir/$name.csr"
-  openssl x509 -req -in "$dir/$name.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" \
-    -days 365 -out "$dir/$name.crt" -extfile <(
+    -subj "/CN=$name" -keyout "$dest/server.key" -out "$tmp/request"
+  openssl x509 -req -in "$tmp/request" -CA "$tmp/ca.crt" -CAkey "$tmp/ca.key" \
+    -days 825 -out "$dest/server.crt" -extfile <(
+      echo "authorityKeyIdentifier=keyid:always"
+      echo "subjectKeyIdentifier=hash"
       echo "basicConstraints=critical,CA:FALSE"
       echo "keyUsage=critical,digitalSignature"
-      echo "extendedKeyUsage=$usage"
-      if [[ $usage == serverAuth ]]; then
-        echo "subjectAltName=DNS:broker,$identity"
-      fi
+      echo "extendedKeyUsage=serverAuth"
+      echo "subjectAltName=DNS:$name,$san"
     )
-  cp "$root/ca.crt" "$dir/"
 }
-
-case "$action" in
-  init)
-    if [[ ! $identity =~ ^(DNS:[a-zA-Z0-9.-]+|IP:[a-fA-F0-9.:]+)$ ]]; then
-      echo "Specify DNS:hostname or IP:address matching the Pi's MQTT_HOST" >&2
-      exit 2
-    fi
-    mkdir "$root"
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
-      -days 3650 -subj "/CN=AeroSentinel MQTT CA" -addext "basicConstraints=critical,CA:TRUE" \
-      -addext "keyUsage=critical,keyCertSign,cRLSign" -keyout "$root/ca.key" -out "$root/ca.crt"
-    issue "$root/broker-certs" server broker serverAuth
-    issue "$root/certs" client manager clientAuth
-    mkdir "$root/sensors"
-    ;;
-  sensor)
-    if [[ ! $identity =~ ^[a-zA-Z0-9_-]{1,64}$ || $identity == manager ]]; then
-      echo "Supply a valid sensor DEVICE_ID. The manager identity is reserved." >&2
-      exit 2
-    fi
-    issue "$root/sensors/$identity" client "$identity" clientAuth
-    ;;
-  *) echo "Choose init or sensor" >&2; exit 2 ;;
-esac
+issue "$root/broker-certs" broker
+issue "$root/certs" manager
+cp "$tmp/ca.crt" "$root/certs/"
