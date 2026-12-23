@@ -13,7 +13,6 @@ module.exports = {
     clean: true,
   },
   resolve: { extensions: [".tsx", ".ts", "..."] },
-  experiments: { css: true },
   module: {
     rules: [
       {
