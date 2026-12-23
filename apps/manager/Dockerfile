@@ -17,5 +17,5 @@ WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist/manager dist/manager
 USER node
-EXPOSE 1833
+EXPOSE 1831
 CMD ["node","dist/manager/index.js"]

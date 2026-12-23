@@ -13,6 +13,7 @@ import {
   Pencil,
   X,
   Activity,
+  Video,
 } from "lucide-react";
 import "./style.css";
 
@@ -220,7 +221,7 @@ function App() {
       <header>
         <Brand />
         <nav>
-          {["Incidents", "Edge nodes", ...(user.admin ? ["Staff"] : [])].map(
+          {["Incidents", "Edge nodes", "Drone", ...(user.admin ? ["Staff"] : [])].map(
             (p, i) => (
               <button
                 key={p}
@@ -231,7 +232,7 @@ function App() {
                   open(undefined);
                 }}
               >
-                {[<Layers />, <RadioTower />, <UserPlus />][i]}
+                {[<Layers />, <RadioTower />, <Video />, <UserPlus />][i]}
                 {p}
               </button>
             ),
@@ -381,6 +382,19 @@ function App() {
               </div>
             )}
           </>
+        ) : page === "Drone" ? (
+          <section>
+            <div className="row">
+              <h2>Drone 01</h2>
+              <span className="badge">Simulated data</span>
+            </div>
+            <dl className="drone-status">
+              <div><dt>Flight status</dt><dd>Grounded</dd></div>
+              <div><dt>Battery</dt><dd>92%</dd></div>
+              <div><dt>Ground station</dt><dd>Connected</dd></div>
+              <div><dt>FPV feed</dt><dd>Off · Awaiting takeoff</dd></div>
+            </dl>
+          </section>
         ) : page === "Edge nodes" ? (
           <>
             <div className="row">

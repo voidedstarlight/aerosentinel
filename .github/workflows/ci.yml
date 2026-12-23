@@ -36,6 +36,9 @@ jobs:
           MQTT_PASSWORD: validation-only
           SENSOR_VERSION: test
           MANAGER_VERSION: test
+          MEDIA_HOST: 192.0.2.1
+          MEDIA_PUBLISH_PASSWORD: validation-only
+          MEDIA_VIEW_PASSWORD: validation-only
         run: |
           for file in deploy/{manager,sensor,local}/compose.yaml deploy/local/sensor.yaml; do
             docker compose -f "$file" config -q

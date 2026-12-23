@@ -4,7 +4,7 @@
 
 | Image | Workspaces | TCP port |
 | --- | --- | --- |
-| `ghcr.io/voidedstarlight/aerosentinel-manager:dev` | Fastify manager and compiled React web app | 1833 |
+| `ghcr.io/voidedstarlight/aerosentinel-manager:dev` | Fastify manager and compiled React web app | 1831 |
 | `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI sensor node | 1832 |
 
 Both images support Linux AMD64 and ARM64. A local tag does not publish an
@@ -167,9 +167,12 @@ docker compose -f docker-compose.yml logs --tail 20 manager
 
 ### Port inventory
 
-| Service | TCP port | Exposure |
+| Service | Port | Exposure |
 | --- | --- | --- |
-| Fastify website, API and enrollment | 1833 | HTTPS on LAN, loopback in local demo |
+| Nginx reverse proxy | 1833/TCP | HTTPS on LAN, loopback in local demo |
+| Fastify website, API and enrollment | 1831/TCP | Internal HTTPS |
+| MediaMTX signaling | 8889/TCP | Internal, proxied under `/live/` |
+| MediaMTX WebRTC media | 8189/UDP | Staff and ground-station LAN, loopback in local demo |
 | Mosquitto | 8883 | Server-side TLS on LAN, internal in local demo |
 | PostgreSQL | 5432 | Internal |
 | Sensor FastAPI | 1832 | Loopback on the Pi, internal in integrated demo |
@@ -178,6 +181,48 @@ The current mock deployment uses a single database owner and a shared
 reviewer queue. Set up restricted database permissions, case assignments
 and retention policies before operational use. Asset IDs remain pending
 until a media archive verifies receipt.
+
+### FPV media pilot
+
+The **Drone** tab displays simulated status. For a manual streaming test, use
+the following endpoints on the server that hosts the staff UI.
+
+| Operation | Path | Pilot identity |
+| --- | --- | --- |
+| WHIP publish | `/live/fpv/whip` | `ground-station` |
+| Browser player | `/live/fpv/` | `staff-viewer` |
+| WHEP playback | `/live/fpv/whep` | `staff-viewer` |
+
+The manager installer sets `MEDIA_HOST` to the install address and generates
+separate `MEDIA_PUBLISH_PASSWORD` and `MEDIA_VIEW_PASSWORD` values in `.env`.
+Set those variables explicitly for a manual LAN deployment. The local stack
+defaults to `local-demo-publisher` and `local-demo-viewer`. The browser uses the
+campus CA already required by the staff UI. Direct media connectivity requires
+UDP 8189 from the ground station and viewers to the central server.
+
+For a ground-station bench test, open
+`https://<campus-server>:1833/live/fpv/publish` in a browser on the ground
+station. Sign in as `ground-station`, select the USB HDMI capture device,
+disable audio if it is unused, and start publishing. Open the player as
+`staff-viewer` in a separate browser profile to test playback.
+
+For a headless ground station, capture the USB device with GStreamer, encode
+H.264 with B-frames disabled, and publish to the WHIP endpoint above. Use a
+WHIP client that supports the relay's HTTP Basic credentials, or configure
+scoped bearer authentication for a bearer-only client. Keep any local
+recording on a separate output.
+
+For automatic streaming, run the capture publisher under a ground-station
+supervisor. Start the WHIP session on a fresh, confirmed airborne state and stop
+it immediately on confirmed landing. Expire permission to publish when flight
+state becomes stale. Keep flight state separate from feed state. Report the
+mission ID, stream generation, sequence, timestamp, and reason with each status
+update. Use relay readiness and capture health to distinguish **Starting**,
+**Live**, **Interrupted**, and **Off**. Show a stale feed when receiver status
+indicates radio loss even if the capture device continues sending frames.
+The manager can expose the latest snapshot on page load and push changes over
+its planned authenticated case WebSocket. In the viewer, show a separate
+connection error when the feed is live at the relay but playback fails.
 
 ## Incident manager and web app
 

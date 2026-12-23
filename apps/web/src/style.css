@@ -291,3 +291,18 @@ header button:hover {
   opacity: 0.6;
   cursor: wait;
 }
+
+.drone-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 16px;
+}
+
+.drone-status dt {
+  font-size: 0.875rem;
+}
+
+.drone-status dd {
+  margin: 4px 0 0;
+  font-weight: 600;
+}

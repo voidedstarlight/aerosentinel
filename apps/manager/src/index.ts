@@ -58,7 +58,12 @@ async function start() {
       }),
     )
     .digest("base64");
-  const app = Fastify({ bodyLimit: 16384, https });
+  const app = Fastify({
+    bodyLimit: 16384,
+    https,
+    trustProxy: (_address, hop) =>
+      process.env.BEHIND_REVERSE_PROXY === "true" && hop === 0,
+  });
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   await app.register(serve, { root: join(__dirname, "public") });
@@ -205,7 +210,7 @@ async function start() {
       return res.code(409).send({ error: "Case closed or unavailable" });
     return {};
   });
-  await app.listen({ host: "0.0.0.0", port: 1833 });
+  await app.listen({ host: "0.0.0.0", port: 1831 });
 }
 start().catch((e) => {
   console.error(e.message);

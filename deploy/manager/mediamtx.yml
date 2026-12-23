@@ -1,0 +1,22 @@
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+webrtcLocalUDPAddress: :8189
+webrtcIPsFromInterfaces: false
+
+authInternalUsers:
+  - user: ground-station
+    permissions:
+      - action: publish
+        path: fpv
+  - user: staff-viewer
+    permissions:
+      - action: read
+        path: fpv
+
+paths:
+  fpv:
+    overridePublisher: false

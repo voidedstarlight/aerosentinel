@@ -23,7 +23,7 @@ for entry in *; do
   break
 done
 shopt -u nullglob dotglob
-for path in docker-compose.yml .env certs broker-certs; do
+for path in docker-compose.yml .env certs broker-certs proxy.conf mediamtx.yml; do
   [[ ! -L $path ]] || fail "Refusing to replace a symlink: $path"
 done
 
@@ -60,12 +60,15 @@ sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
 envfile="$stage/.env"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
 unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID
+unset MEDIA_HOST MEDIA_PUBLISH_PASSWORD MEDIA_VIEW_PASSWORD
 compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
 
 if [[ $app == manager ]]; then
+  download deploy/manager/proxy.conf "$stage/proxy.conf" '@proxy@'
+  download deploy/manager/mediamtx.yml "$stage/mediamtx.yml" '@media@'
   if [[ -f .env ]] && grep -q '^POSTGRES_PASSWORD=.' .env; then
     grep -q '^ADMIN_PASSWORD=.' .env || fail "Missing existing administrator password"
-    sed '/^MANAGER_VERSION=/d; /^MQTT_HOST=/d' .env > "$envfile"
+    sed '/^MANAGER_VERSION=/d; /^MQTT_HOST=/d; /^MEDIA_HOST=/d' .env > "$envfile"
   else
     volumes=$(docker volume ls --format '{{.Name}}')
     if grep -Fxq 'aerosentinel-manager_postgres' <<< "$volumes"; then
@@ -76,6 +79,12 @@ if [[ $app == manager ]]; then
     printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=admin\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
   fi
   echo "MANAGER_VERSION=$version" >> "$envfile"
+  echo "MEDIA_HOST=$host" >> "$envfile"
+  for variable in MEDIA_PUBLISH_PASSWORD MEDIA_VIEW_PASSWORD; do
+    if ! grep -q "^${variable}=." "$envfile"; then
+      printf '%s=%s\n' "$variable" "$(openssl rand -hex 32)" >> "$envfile"
+    fi
+  done
   if ! grep -q '^MQTT_PASSWORD=.' "$envfile"; then
     password=$(openssl rand -hex 32)
     echo "MQTT_PASSWORD=$password" >> "$envfile"
@@ -148,17 +157,21 @@ install_certs() {
   mv -T "$stage/$folder" "$folder"
 }
 backup=$(mktemp -d "$PWD/.previous.XXXXXXXX")
-for file in .env docker-compose.yml; do
+for file in .env docker-compose.yml proxy.conf mediamtx.yml; do
   if [[ -f $file ]]; then cp "$file" "$backup/"; fi
 done
 if [[ -d $stage/broker-certs ]]; then install_certs broker-certs 1883; fi
 if [[ -d $stage/certs ]]; then install_certs certs 1000; fi
+if [[ $app == manager ]]; then
+  mv -T "$stage/proxy.conf" proxy.conf
+  mv -T "$stage/mediamtx.yml" mediamtx.yml
+fi
 mv -T "$envfile" .env
 mv -T "$stage/docker-compose.yml" docker-compose.yml
 rmdir "$backup" 2>/dev/null || echo "Previous configuration saved in $backup"
 if ! docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90; then
   if [[ $app == manager ]]; then
-    echo "Check docker compose -f docker-compose.yml logs postgres manager. For authentication failures, see PostgreSQL recovery in the README." >&2
+    echo "Check docker compose -f docker-compose.yml logs postgres manager proxy mediamtx. For authentication failures, see PostgreSQL recovery in the README." >&2
   fi
   exit 1
 fi

@@ -40,13 +40,14 @@ services:
       dockerfile: apps/manager/Dockerfile
     restart: unless-stopped
     depends_on:
+      certificates:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       broker:
         condition: service_started
-    ports:
-      - "127.0.0.1:1833:1833"
     environment:
+      BEHIND_REVERSE_PROXY: "true"
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}
@@ -59,6 +60,26 @@ services:
       CERT_DIR: /certs
     volumes:
       - manager:/certs:ro
+  proxy:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on: [manager, mediamtx]
+    ports:
+      - "127.0.0.1:1833:1833"
+    volumes:
+      - manager:/certs:ro
+      - ../manager/proxy.conf:/etc/nginx/conf.d/default.conf:ro
+  mediamtx:
+    image: bluenviron/mediamtx:1.23.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8189:8189/udp"
+    environment:
+      MTX_WEBRTCADDITIONALHOSTS: "127.0.0.1"
+      MTX_AUTHINTERNALUSERS_0_PASS: "${MEDIA_PUBLISH_PASSWORD:-local-demo-publisher}"
+      MTX_AUTHINTERNALUSERS_1_PASS: "${MEDIA_VIEW_PASSWORD:-local-demo-viewer}"
+    volumes:
+      - ../manager/mediamtx.yml:/mediamtx.yml:ro
 volumes:
   postgres:
   manager:

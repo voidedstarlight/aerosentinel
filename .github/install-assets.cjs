@@ -24,6 +24,8 @@ for (const app of apps) {
   const values = {
     app, repository, revision,
     helper: checksum("deploy/manager/mqtt-certs.sh"),
+    proxy: checksum("deploy/manager/proxy.conf"),
+    media: checksum("deploy/manager/mediamtx.yml"),
     brokerCert: existsSync(broker) ? checksum(broker) : "",
     brokerCa: existsSync(ca) ? checksum(ca) : "",
     version: "v" + version,
