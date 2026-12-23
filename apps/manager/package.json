@@ -1,0 +1,23 @@
+{
+  "name": "@aerosentinel/manager",
+  "private": true,
+  "scripts": {
+    "build": "tsc && node -e \"require('node:fs').cpSync('migrations','../../dist/manager/migrations',{recursive:true})\"",
+    "test": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11",
+    "@fastify/rate-limit": "^10",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5",
+    "mqtt": "^5",
+    "pg": "^8",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/pg": "^8",
+    "typescript": "^5"
+  },
+  "version": "0.1.0"
+}

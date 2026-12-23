@@ -1,0 +1,4 @@
+**
+!apps/sensor/requirements.txt
+!apps/sensor/src/**
+**/__pycache__

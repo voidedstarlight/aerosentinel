@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from jsonschema import validate
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -23,6 +24,17 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         db = sqlite3.connect(self.config.database)
         self.addCleanup(db.close)
         return Node(self.config, db)
+
+    def test_mqtt_contracts(self):
+        schemas = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt"
+        event = self.node.enqueue()
+        ack = dict(device_id=event["device_id"], event_id=event["event_id"], status="accepted")
+        for name, payload in [("observation", event), ("health", self.node.health()),
+                              ("acknowledgment", ack)]:
+            with self.subTest(schema=name):
+                validate(payload, json.loads((schemas / f"{name}.v1.schema.json").read_text()))
+        self.node.acknowledge(json.dumps(ack))
+        self.assertEqual(self.node.health()["pending"], 0)
 
     async def test_restart_replay_and_application_ack(self):
         event = self.node.enqueue()

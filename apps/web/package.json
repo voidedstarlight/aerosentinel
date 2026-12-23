@@ -1,0 +1,20 @@
+{
+  "name": "@aerosentinel/web",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && vite build --outDir ../../dist/manager/public --emptyOutDir"
+  },
+  "dependencies": {
+    "lucide-react": "^0.545.0",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@aerosentinel/types": "1.0.0",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5",
+    "vite": "^7"
+  },
+  "version": "0.1.0"
+}

@@ -1,0 +1,32 @@
+export type NodeInfo = {
+  device_id: string;
+  zone_id: string;
+  ip: string;
+  last_seen: string | null;
+  pending: number | null;
+};
+export type Incident = {
+  id: number;
+  status: string;
+  device_id: string;
+  received_at: string;
+  observation: {
+    zone_id: string;
+    value: number;
+    observed_at: string;
+    mock?: boolean;
+    quality: { calibration: string; clock_synced: boolean };
+    rule_revision: string;
+    event_id: string;
+  };
+  assets: { asset_id: string; state: string }[] | null;
+  history:
+    | { username: string; note: string; status: string; updated_at: string }[]
+    | null;
+};
+export type Dashboard = {
+  user: { username: string; admin: boolean };
+  connected: boolean;
+  nodes: NodeInfo[];
+  cases: Incident[];
+};

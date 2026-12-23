@@ -6,3 +6,8 @@ topic read aerosentinel/sensors/pi07/acks
 user broker
 topic read aerosentinel/sensors/pi07/#
 topic write aerosentinel/sensors/pi07/acks
+
+user manager
+topic read aerosentinel/sensors/+/events
+topic read aerosentinel/sensors/+/health
+topic write aerosentinel/sensors/+/acks

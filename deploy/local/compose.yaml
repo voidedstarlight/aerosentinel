@@ -1,0 +1,66 @@
+name: aerosentinel-manager-demo
+services:
+  certificates:
+    extends:
+      file: sensor.yaml
+      service: certificates
+    volumes:
+      - manager:/manager
+  broker:
+    extends:
+      file: sensor.yaml
+      service: broker
+  sensor:
+    build:
+      context: ../..
+      dockerfile: apps/sensor/Dockerfile
+    depends_on: [broker]
+    environment:
+      MQTT_HOST: broker
+      CERT_DIR: /certs
+      MOCK_INTERVAL_SECONDS: 30
+    volumes:
+      - client:/certs:ro
+      - data:/data
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aerosentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aerosentinel"]
+      interval: 3s
+      retries: 15
+  manager:
+    build:
+      context: ../..
+      dockerfile: apps/manager/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PGHOST: postgres
+      PGUSER: aerosentinel
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      MQTT_HOST: broker
+      MQTT_PORT: 8883
+      CERT_DIR: /certs
+    volumes:
+      - manager:/certs:ro
+volumes:
+  postgres:
+  manager:
+  client:
+  server:
+  data:

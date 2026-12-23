@@ -1,0 +1,436 @@
+import React, { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Radar,
+  RadioTower,
+  Layers,
+  LogOut,
+  ArrowRight,
+  Plus,
+  ShieldCheck,
+  UserPlus,
+  Thermometer,
+  Pencil,
+  X,
+  Activity,
+} from "lucide-react";
+import "./style.css";
+
+import type { NodeInfo, Dashboard } from "@aerosentinel/types";
+const date = (time: string) => new Date(time).toLocaleString();
+function Brand() {
+  return (
+    <strong className="brand">
+      <Radar />
+      AeroSentinel
+    </strong>
+  );
+}
+function Illustration() {
+  return (
+    <svg className="radar" viewBox="-320 -320 640 640" aria-hidden>
+      <defs>
+        <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+          <path d="M40 0H0V40" stroke="#9bf3ed" opacity=".12" fill="none" />
+        </pattern>
+        <linearGradient id="beam" x2="1" y2=".5">
+          <stop stopColor="#49ffde" stopOpacity="0" />
+          <stop offset="1" stopColor="#49ffde" stopOpacity=".36" />
+        </linearGradient>
+      </defs>
+      <circle r="310" fill="url(#grid)" />
+      <g stroke="#69eede" fill="none" opacity=".38">
+        {[60, 120, 180, 240, 300].map((r) => (
+          <circle key={r} r={r} />
+        ))}
+        <path d="M-310 0H310M0 -310V310" strokeDasharray="5 6" />
+        {Array.from({ length: 120 }, (_, i) => (
+          <path
+            key={i}
+            transform={"rotate(" + i * 3 + ")"}
+            d={i % 5 ? "M0 -292v5" : "M0 -295v14"}
+          />
+        ))}
+      </g>
+      <path d="M0 0L-60 -294A300 300 0 0 1 260 -150Z" fill="url(#beam)" />
+      <path d="M0 0L260 -150" stroke="#54ebca" strokeWidth="2" />
+      {[
+        [0, 0],
+        [143, -115],
+        [-95, -69],
+        [62, 136],
+        [-165, 80],
+      ].map(([x, y]) => (
+        <g key={x} transform={"translate(" + x + " " + y + ")"} fill="#6bffe0">
+          <circle r="17" opacity=".18" />
+          <circle r="6" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+function App() {
+  const [data, set] = useState<Dashboard | null>(null),
+    [error, fail] = useState(""),
+    [page, go] = useState("Incidents"),
+    [selected, select] = useState<number>(),
+    [edit, open] = useState<Partial<NodeInfo>>(),
+    [filter, filterBy] = useState("All");
+  async function api(url: string, body?: object, method = "POST") {
+    const response = await fetch(
+      "/api/" + url,
+      body
+        ? {
+            method,
+            headers: {
+              "Content-Type": "application/json",
+              "X-AeroSentinel": "1",
+            },
+            body: JSON.stringify(body),
+          }
+        : {},
+    );
+    if (response.status === 401) set(null);
+    const result = await response.json();
+    if (!response.ok) throw Error(result.error);
+    return result;
+  }
+  async function load() {
+    try {
+      const result: Dashboard = await api("dashboard");
+      set(result);
+      select((prev) => prev ?? result.cases[0]?.id);
+    } catch (e) {
+      if ((e as Error).message !== "Sign in required")
+        fail("Could not refresh dashboard");
+    }
+  }
+  useEffect(() => {
+    if (!data) {
+      void load();
+      return;
+    }
+    const id = setInterval(load, 5000);
+    return () => clearInterval(id);
+  }, [!!data]);
+  function submit(path: string, done?: () => void) {
+    return async (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      fail("");
+      try {
+        await api(
+          path,
+          Object.fromEntries(new FormData(form)),
+          path === "nodes" ? "PUT" : "POST",
+        );
+        form.reset();
+        done?.();
+        await load();
+      } catch (e) {
+        fail((e as Error).message);
+      }
+    };
+  }
+  const fields = (
+    <>
+      <label>
+        Username
+        <input name="username" autoComplete="username" required />
+      </label>
+      <label>
+        Password
+        <input
+          name="password"
+          type="password"
+          autoComplete={data ? "new-password" : "current-password"}
+          minLength={12}
+          required
+        />
+      </label>
+    </>
+  );
+  const warning = error && <p role="alert">{error}</p>;
+  if (!data)
+    return (
+      <div className="login">
+        <aside>
+          <Brand />
+          <Illustration />
+          <small>01 &nbsp; / &nbsp; CAMPUS SECURITY</small>
+        </aside>
+        <main>
+          <form onSubmit={submit("login")}>
+            <ShieldCheck size={34} color="#087969" />
+            <h1>Staff sign in</h1>
+            <p>Access the AeroSentinel incident manager.</p>
+            {fields}
+            {warning}
+            <button>
+              Sign in <ArrowRight />
+            </button>
+          </form>
+        </main>
+      </div>
+    );
+  const { nodes, cases, user } = data;
+  const visible = cases.filter((c) => filter === "All" || filter === c.status);
+  const active = visible.find((c) => c.id === selected) ?? visible[0];
+
+  const obs = active?.observation;
+  return (
+    <>
+      <header>
+        <Brand />
+        <nav>
+          {["Incidents", "Edge nodes", ...(user.admin ? ["Staff"] : [])].map(
+            (p, i) => (
+              <button
+                key={p}
+                className={page === p ? "current" : ""}
+                onClick={() => {
+                  go(p);
+                  fail("");
+                  open(undefined);
+                }}
+              >
+                {[<Layers />, <RadioTower />, <UserPlus />][i]}
+                {p}
+              </button>
+            ),
+          )}
+        </nav>
+        <span>{user.username}</span>
+        <button
+          aria-label="Sign out"
+          onClick={async () => {
+            try {
+              await api("logout", {});
+              location.reload();
+            } catch {
+              fail("Sign out failed");
+            }
+          }}
+        >
+          <LogOut />
+        </button>
+      </header>
+      <main className="dashboard">
+        <div className="row">
+          <h1>{page}</h1>
+          <span className={"badge " + (data.connected ? "live" : "")}>
+            <Activity /> MQTT {data.connected ? "connected" : "offline"}
+          </span>
+        </div>
+        {warning}
+        {page === "Incidents" ? (
+          <>
+            <div className="row">
+              <p>Latest 100 observations · Updated every 5 seconds</p>
+              <select
+                aria-label="Filter cases"
+                value={filter}
+                onChange={(e) => {
+                  filterBy(e.target.value);
+                  select(
+                    cases.find(
+                      (c) =>
+                        e.target.value === "All" || c.status === e.target.value,
+                    )?.id,
+                  );
+                }}
+              >
+                {["All", "Open", "Acknowledged", "Under review", "Closed"].map(
+                  (s) => (
+                    <option key={s}>{s}</option>
+                  ),
+                )}
+              </select>
+            </div>
+            {!active ? (
+              <section>
+                <Layers />
+                <h2>No matching incidents</h2>
+                <p>
+                  {nodes.length
+                    ? "Waiting for matching sensor observations."
+                    : "Register a device in Edge nodes to receive observations."}
+                </p>
+              </section>
+            ) : (
+              <div className="split">
+                <div className="feed">
+                  {visible.map((c) => (
+                    <button
+                      key={c.id}
+                      className={active.id === c.id ? "chosen" : ""}
+                      onClick={() => select(c.id)}
+                    >
+                      <div className="row">
+                        #{c.id} · {c.observation.zone_id}
+                        <span className="badge">{c.status}</span>
+                      </div>
+                      <p>
+                        {c.observation.value} °C · {c.device_id} ·{" "}
+                        {date(c.received_at)}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+                <section key={active.id}>
+                  <small>
+                    INCIDENT #{active.id} {obs.mock ? " / MOCK" : ""}
+                  </small>
+                  <h2>
+                    <Thermometer /> Surface temperature · {obs.value} °C
+                  </h2>
+                  <p>
+                    {active.device_id} / {obs.zone_id} · {obs.rule_revision}
+                  </p>
+                  <p>
+                    Observed {date(obs.observed_at)}
+                    <br />
+                    Received {date(active.received_at)}
+                    <br />
+                    Calibration {obs.quality.calibration} · Clock{" "}
+                    {obs.quality.clock_synced ? "synced" : "unsynced"}
+                  </p>
+                  <h3>Asset references</h3>
+                  {active.assets?.map((a) => (
+                    <p key={a.asset_id}>
+                      {a.asset_id} · {a.state}
+                    </p>
+                  )) ?? <p>No assets attached</p>}
+                  {active.status !== "Closed" && (
+                    <form onSubmit={submit("incidents/" + active.id)}>
+                      <label>
+                        Review note
+                        <textarea
+                          onFocus={() => select(active.id)}
+                          required
+                          name="note"
+                          maxLength={2000}
+                        />
+                      </label>
+                      <div className="row">
+                        <select
+                          name="status"
+                          aria-label="Case status"
+                          defaultValue={
+                            active.status === "Open"
+                              ? "Acknowledged"
+                              : active.status
+                          }
+                        >
+                          <option>Acknowledged</option>
+                          <option>Under review</option>
+                          <option>Closed</option>
+                        </select>
+                        <button>Save review</button>
+                      </div>
+                    </form>
+                  )}
+                  {active.history?.map((r, i) => (
+                    <article key={i}>
+                      <b>
+                        {r.status} · {r.username}
+                      </b>
+                      <p>
+                        {date(r.updated_at)} — {r.note}
+                      </p>
+                    </article>
+                  ))}
+                </section>
+              </div>
+            )}
+          </>
+        ) : page === "Edge nodes" ? (
+          <>
+            <div className="row">
+              <p>{nodes.length} registered devices</p>
+              {user.admin && (
+                <button onClick={() => open({})}>
+                  <Plus /> Add node
+                </button>
+              )}
+            </div>
+            {edit && (
+              <section key={edit.device_id ?? "new"}>
+                <div className="row">
+                  <h2>{edit.device_id ? "Edit" : "Register"} node</h2>
+                  <button aria-label="Cancel" onClick={() => open(undefined)}>
+                    <X />
+                  </button>
+                </div>
+                <form onSubmit={submit("nodes", () => open(undefined))}>
+                  <label>
+                    Device ID
+                    <input
+                      required
+                      name="device_id"
+                      readOnly={!!edit.device_id}
+                      defaultValue={edit.device_id}
+                      placeholder="pi07"
+                    />
+                  </label>
+                  <label>
+                    Observation zone
+                    <input
+                      required
+                      name="zone_id"
+                      defaultValue={edit.zone_id}
+                      placeholder="east-yard"
+                    />
+                  </label>
+                  <label>
+                    IP address
+                    <input
+                      required
+                      name="ip"
+                      defaultValue={edit.ip}
+                      placeholder="192.168.1.7"
+                    />
+                  </label>
+                  <button>Save node</button>
+                </form>
+              </section>
+            )}
+            {nodes.map((n) => (
+              <section key={n.device_id}>
+                <div className="row">
+                  <h2>
+                    <RadioTower /> {n.device_id}
+                  </h2>
+                  {user.admin && (
+                    <button onClick={() => open(n)}>
+                      <Pencil /> Edit
+                    </button>
+                  )}
+                </div>
+                <p>
+                  {n.ip} · {n.zone_id}
+                </p>
+                Last heartbeat {n.last_seen ? date(n.last_seen) : "never"} ·
+                Pending {n.pending ?? "—"}
+              </section>
+            ))}
+          </>
+        ) : (
+          <section>
+            <h2>Create reviewer account</h2>
+            <p>
+              Reviewers can read all cases and record decisions. Use 12–72 bytes
+              for passwords.
+            </p>
+            <form onSubmit={submit("users", () => go("Incidents"))}>
+              {fields}
+              <button>Create account</button>
+            </form>
+          </section>
+        )}
+      </main>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

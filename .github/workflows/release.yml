@@ -1,0 +1,37 @@
+name: Publish release images
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: node .github/release.cjs
+  verify:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: [plan, verify]
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.plan.outputs.release).apps }}
+    uses: ./.github/workflows/build-image.yml
+    with:
+      app: ${{ matrix.app }}
+      release: ${{ needs.plan.outputs.release }}

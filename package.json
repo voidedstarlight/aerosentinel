@@ -1,12 +1,19 @@
 {
   "name": "aerosentinel",
   "private": true,
-  "workspaces": ["apps/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "setup": "npm run setup -w @aerosentinel/sensor",
     "test": "npm test --workspaces --if-present",
     "sensor": "npm start -w @aerosentinel/sensor",
     "demo": "npm run demo -w @aerosentinel/sensor",
-    "demo:down": "npm run demo:down -w @aerosentinel/sensor"
-  }
+    "demo:down": "npm run demo:down -w @aerosentinel/sensor",
+    "build": "npm run build -w @aerosentinel/manager && npm run build -w @aerosentinel/web",
+    "start": "node dist/manager/index.js",
+    "contracts": "npm run build -w @aerosentinel/manager && node packages/contracts/export.cjs"
+  },
+  "version": "0.1.0"
 }

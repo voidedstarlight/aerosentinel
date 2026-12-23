@@ -1,8 +1,18 @@
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS wheels
+ARG TARGETARCH
+COPY apps/sensor/requirements.txt .
+# Select Python wheels for the target Pi or server without executing foreign binaries.
+RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1 ;; esac && \
+    pip install --no-cache-dir --no-compile --only-binary=:all: \
+      --platform "manylinux2014_$arch" --platform "manylinux_2_17_$arch" \
+      --target /deps -r requirements.txt && mkdir /data
+
 FROM python:3.12-slim
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 1000:1000 /data
-COPY sensor.py .
+COPY --from=wheels /deps/ /usr/local/lib/python3.12/site-packages/
+COPY --from=wheels --chown=1000:1000 /data /data
+COPY apps/sensor/src/ ./
+EXPOSE 8000
 USER 1000:1000
 ENV DB_PATH=/data/events.sqlite3 PYTHONDONTWRITEBYTECODE=1
 CMD ["python", "-m", "uvicorn", "sensor:app", "--host", "0.0.0.0", "--port", "8000"]

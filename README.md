@@ -1,19 +1,163 @@
 # AeroSentinel
 
+## Release images
+
+| Image | Workspaces | TCP port |
+| --- | --- | --- |
+| `ghcr.io/voidedstarlight/aerosentinel-manager:v0.1.0` | Fastify manager and compiled React web app | 8080 |
+| `ghcr.io/voidedstarlight/aerosentinel-sensor:v0.1.0` | FastAPI mock sensor | 8000 |
+
+Both images support Linux AMD64 and ARM64. A local tag does not publish an
+image. To reproduce the local release from the repository root with Buildx
+and a multi-platform image store, run
+
+```sh
+for app in manager sensor; do
+  docker buildx build --platform linux/amd64,linux/arm64 --load \
+    -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:v0.1.0" .
+done
+```
+
+### GitHub Actions
+
+Pull requests and pushes to main run CI. Publishing a GitHub Release runs
+CI and the reusable image workflow. Pushing a tag alone does not publish.
+The workflow uses the repository token with Packages write permission.
+For existing packages grant this repository Actions write access to them.
+
+| Published release tag | Images |
+| --- | --- |
+| `v0.1.0` | manager and sensor |
+| `manager-v0.1.1` | manager including web |
+| `sensor-v0.1.1` | sensor |
+
+Stable releases publish the full version with and without the leading v,
+a short commit tag (`sha-<12 hex digits>`), the minor line and `latest`.
+Prereleases skip the minor and latest tags. Use explicit versions on devices.
+To add a deployable service, add its app Dockerfile and workspace, include
+its build inputs in the Docker context, register its name in
+`.github/release.cjs`, update release tests and add a deployment directory.
+The manager build uses platform-independent JS runtime dependencies. If a
+native module is added, install runtime dependencies for each target platform.
+
+Shared TypeScript definitions and compiler options live in `packages/types`
+and `packages/tsconfig`. Run `npm run contracts` after changing the manager's
+MQTT validators. Commit the generated schemas under `packages/contracts/mqtt`.
+Sensor tests check the Python payloads against them.
+
+### Deploy a published version
+
+Copy `deploy/server` to the campus server and `deploy/sensor` to each Pi.
+Within each respective directory copy `.env.example` to `.env`, set the image
+version, broker hostname, and device or database settings. Generate distinct
+passwords with `openssl rand -hex 24`. Keep the database password stable.
+On each host install its own `certs/ca.crt`, `certs/client.crt` and
+`certs/client.key` readable by UID 1000. Configure an external MQTT broker
+with per-device ACLs, using `deploy/broker/acl` as a test example. Register
+matching device IDs and zones in the manager. Sign in with
+`docker login ghcr.io` using package read access for private images.
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+For upgrades or rollback, update the version and repeat after checking
+database compatibility. Back up PostgreSQL before upgrades. For locally
+loaded images use `docker compose up --pull never -d` with PostgreSQL
+already available. Deployment Compose files need no source checkout.
+When migrating existing installations, move the old environment files and
+certificates with each deployment and retain the Compose project names to
+reuse named volumes.
+
+### Port inventory
+
+All ports use TCP. The standalone Pi and sensor demo publish HTTP on
+`127.0.0.1:8000`. The server and integrated demo publish HTTP on
+`127.0.0.1:8080` for both API and website. The integrated demo keeps the
+sensor's port 8000 internal. There is no separate frontend listener.
+PostgreSQL listens internally on 5432. Manager and sensor connect outbound
+to MQTT over TLS on 8883 by default (`MQTT_PORT`). The demo broker listens
+only on 8883 internally, even though Docker may display the base image's
+1883 metadata. Neither database nor broker publishes a host port.
+Terminate HTTPS at a reverse proxy for LAN access and enable secure cookies.
+For direct loopback HTTP testing set `SECURE_COOKIE=false`.
+
+The current mock deployment uses a single database owner and a shared
+reviewer queue. Set up restricted database permissions, case assignments
+and retention policies before operational use. Asset IDs remain pending
+until a media archive verifies receipt.
+
+## Incident manager and web app
+
+From the repository root, use Docker Compose v2 and create a private `.env`
+on first launch. If you already have one, add the two passwords to it.
+Keep the same values across restarts. PostgreSQL initializes its database
+password once and the manager creates the first administrator only once.
+
+```sh
+(umask 077; set -C; printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\n' \
+  "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env)
+docker compose --env-file .env -f deploy/local/compose.yaml up --build -d
+```
+
+Visit [the manager](http://127.0.0.1:8080) and sign in as `admin` with the
+generated `ADMIN_PASSWORD`. The demo includes PostgreSQL, Mosquitto with
+temporary mutual TLS certificates, and the mock sensor. It uses separate
+volumes from the deployment and standalone sensor demo.
+
+1. In **Edge nodes**, add device `pi07`, zone `east-yard`, and a test IP such
+   as `192.0.2.7`. Use **Edit** to update an IPv4 or IPv6 address or zone.
+   The address is inventory data. The node publishes through the broker and
+   the registry does not change Pi network settings.
+2. Open **Incidents**. The mock sensor samples every 30 seconds. Unregistered
+   observations stay on the sensor until retried. The latest 100 cases refresh
+   every five seconds. Each distinct event creates a case. Reviews record the
+   user, time, status and note. Closing a case prevents further edits.
+3. Use **Staff** to create individual reviewer accounts. All reviewers share
+   the case queue and can see the node list. Only admins can register nodes
+   and create accounts. Passwords require at least 12 characters and at most
+   72 bytes. PostgreSQL pgcrypto handles password verification. Session tokens
+   expire after eight hours and only their digests are stored.
+4. To test replay and asset references after registering pi07, run the following
+   command. It adds a synthetic case to the demo. Stop the stack with the second
+   command. Named volumes persist.
+
+```sh
+docker compose --env-file .env -f deploy/local/compose.yaml exec -T manager node < apps/manager/tests/integration.cjs
+docker compose --env-file .env -f deploy/local/compose.yaml down
+```
+
+### Local build
+
+Use Node 22.12+ and npm from the repository root.
+
+```sh
+npm ci
+npm run build
+```
+
+TypeScript compiles `apps/manager` into `dist/manager`. Vite builds `apps/web`
+into `dist/manager/public`, served by `@fastify/static`. For `npm start`, export
+`PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `ADMIN_PASSWORD`, `MQTT_HOST`
+and `CERT_DIR` in the shell. Use PostgreSQL with pgcrypto available.
+Run `npm run setup` then `npm test` for manager type checking and sensor tests.
+
+## Standalone sensor
+
 The npm workspace in `apps/sensor` runs a FastAPI mock of a fixed campus sensor.
 It publishes synthetic surface temperatures and health over MQTT 5 with mutual
 TLS. It has no camera access, media uploads or flight controls. Keep these
 events on a test broker or in a test environment.
 
-## Run a demo on the Pi
+### Run a demo on the Pi
 
 Use a 64-bit Raspberry Pi OS or Ubuntu installation with Docker Engine and
 the Compose plugin. Run from the repository root with npm using `npm run demo`,
-or use Docker alone from `apps/sensor` as shown below.
+or use Docker alone from the repository root as shown below.
 
 ```sh
-cd apps/sensor
-export COMPOSE_FILE=compose.yaml:compose.demo.yaml
+export COMPOSE_FILE=deploy/local/sensor.yaml
 docker compose up --build -d
 docker compose ps
 curl http://127.0.0.1:8000/health
@@ -55,30 +199,7 @@ Run down and up again to regenerate expiring demo certificates within a day
 of expiry. Monitor disk usage during long runs. Unacknowledged events accumulate
 and retry indefinitely, including when the demo is running unattended.
 
-## Connect the Pi to an existing test broker
-
-Use only `compose.yaml` from `apps/sensor`. Supply the trusted CA as
-`certs/ca.crt`, the device certificate chain as `certs/client.crt` and its
-private key as `certs/client.key`. Allow container UID 1000 to read them.
-Keep the key private. Configure the broker to authenticate the certificate
-as the device ID and restrict access as in the pi07 section of `demo/acl`.
-Use the broker DNS name covered by its certificate.
-
-Create `apps/sensor/.env` with site-specific values such as these.
-
-```dotenv
-MQTT_HOST=mqtt.test.example
-MQTT_PORT=8883
-DEVICE_ID=pi07
-ZONE_ID=east-yard
-MOCK_INTERVAL_SECONDS=60
-```
-
-Run `docker compose -f compose.yaml up --build -d`. This uses a separate
-data volume from the demo. Run one worker per device and keep its ID stable.
-The zone identifies the observed area. The service restarts unless stopped.
-
-## Delivery contract
+### Delivery contract
 
 - `POST /events` accepts an optional JSON body with a Celsius value. HTTP 202
   means SQLite committed the event. It returns the queued payload, including
@@ -97,7 +218,7 @@ The zone identifies the observed area. The service restarts unless stopped.
   Track its age on the server. Local `GET /health` reports connectivity and
   pending count even during an outage. Docker checks local API availability.
 
-## Development
+### Development
 
 From the repository root on Linux with npm and Python 3.11+ with venv, run
 `npm ci`, `npm run setup`, then `npm test`. Tests use temporary databases and

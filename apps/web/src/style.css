@@ -1,0 +1,281 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f3f6f8;
+  color: #112b3b;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0 0 12px;
+}
+h1 {
+  font-size: 34px;
+  letter-spacing: -1.4px;
+}
+h2 {
+  font-size: 21px;
+}
+p {
+  color: #546878;
+}
+strong,
+h2,
+.badge,
+button,
+.row,
+header,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+svg {
+  flex-shrink: 0;
+}
+button svg,
+.badge svg {
+  width: 18px;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  border-radius: 8px;
+  padding: 11px 15px;
+}
+button {
+  border: 0;
+  color: white;
+  background: #087969;
+  cursor: pointer;
+  font-weight: 600;
+  justify-content: center;
+}
+button:hover {
+  filter: brightness(1.18);
+}
+input,
+textarea,
+select {
+  border: 1px solid #cbd6de;
+  background: white;
+  color: inherit;
+  max-width: 100%;
+}
+input,
+textarea {
+  width: 100%;
+  margin-top: 6px;
+}
+textarea {
+  min-height: 90px;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 20px 0;
+}
+form {
+  max-width: 480px;
+}
+input:focus,
+textarea:focus {
+  outline: 2px solid #25b59b;
+}
+section,
+.feed button {
+  background: white;
+  border: 1px solid #dae3e9;
+  border-radius: 14px;
+  padding: 26px;
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+article {
+  border-top: 1px solid #dae3e9;
+  padding-top: 18px;
+  margin-top: 20px;
+}
+small {
+  font-weight: 650;
+  letter-spacing: 2px;
+}
+.login {
+  display: grid;
+  grid-template-columns: 48% 52%;
+  min-height: 100svh;
+  background: white;
+}
+aside,
+header {
+  background: #0b2434;
+  color: white;
+}
+aside {
+  position: relative;
+  overflow: hidden;
+  padding: 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: radial-gradient(ellipse at center, #124553, #081f30 75%);
+}
+.brand {
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+.brand svg {
+  color: #5cf1d3;
+  width: 32px;
+  height: 32px;
+}
+aside small {
+  color: #97c4cb;
+}
+.radar {
+  width: min(92%, 70vh);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+.login main {
+  display: grid;
+  place-items: center;
+  padding: 30px;
+}
+.login form {
+  width: min(100%, 380px);
+}
+.login h1 {
+  margin: 16px 0 4px;
+}
+.login p {
+  margin-bottom: 36px;
+}
+.login button {
+  width: 100%;
+  margin-top: 30px;
+}
+.login [role="alert"],
+[role="alert"] {
+  color: #b72c35;
+  margin: 12px 0;
+}
+header {
+  padding: 16px 5%;
+  gap: 24px;
+}
+nav {
+  margin-right: auto;
+}
+header button {
+  background: transparent;
+  color: #cfdee6;
+}
+header .current,
+header button:hover {
+  background: #204353;
+  color: white;
+}
+.dashboard {
+  width: min(1120px, 92%);
+  margin: 40px auto;
+}
+.row {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.row > * {
+  margin: 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: 40% 1fr;
+  gap: 22px;
+  align-items: start;
+}
+.feed {
+  max-height: 75vh;
+  overflow: auto;
+}
+.feed button {
+  color: inherit;
+  width: 100%;
+  display: block;
+  text-align: left;
+  padding: 18px;
+}
+.feed p {
+  font-size: 13px;
+  margin: 0;
+  font-weight: 400;
+}
+.feed button.chosen {
+  background: #e4f6f1;
+  border: 1px solid #138979;
+}
+.badge {
+  font-size: 13px;
+  font-weight: 600;
+  color: #495c6a;
+  background: #e9eef2;
+  border-radius: 24px;
+  padding: 5px 12px;
+}
+.live {
+  color: #066959;
+  background: #d9f3eb;
+}
+@media (max-width: 800px) {
+  .login,
+  .split {
+    display: block;
+  }
+  .login aside {
+    padding: 24px;
+  }
+  .radar,
+  aside small,
+  header span {
+    display: none;
+  }
+  header {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+    gap: 0;
+  }
+  nav button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  nav svg {
+    display: none;
+  }
+  .feed {
+    max-height: 32vh;
+    margin-bottom: 14px;
+  }
+  .row {
+    flex-wrap: wrap;
+  }
+  section {
+    padding: 16px;
+  }
+  .dashboard {
+    margin: 22px auto;
+  }
+}

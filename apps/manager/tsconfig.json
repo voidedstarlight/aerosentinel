@@ -1,0 +1,10 @@
+{
+  "extends": "../../packages/tsconfig/base.json",
+  "compilerOptions": {
+    "module": "Node16",
+    "esModuleInterop": true,
+    "rootDir": "src",
+    "outDir": "../../dist/manager"
+  },
+  "include": ["src/**/*.ts"]
+}

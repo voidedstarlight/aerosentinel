@@ -1,0 +1,12 @@
+**
+!package*.json
+!apps/*/package.json
+!apps/manager/src/**
+!apps/manager/migrations/*.sql
+!apps/manager/tsconfig.json
+!apps/web/src/**
+!apps/web/index.html
+!apps/web/tsconfig.json
+!packages/*/package.json
+!packages/types/index.d.ts
+!packages/tsconfig/base.json

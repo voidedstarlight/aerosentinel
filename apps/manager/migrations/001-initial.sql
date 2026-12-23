@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS users (
+      username text PRIMARY KEY, password_hash text NOT NULL, admin boolean NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+      digest text PRIMARY KEY, username text REFERENCES users ON DELETE CASCADE, expires timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS nodes (
+      device_id text PRIMARY KEY, zone_id text NOT NULL, ip inet UNIQUE NOT NULL,
+      last_seen timestamptz, pending int);
+CREATE TABLE IF NOT EXISTS incidents (
+      id serial PRIMARY KEY, device_id text REFERENCES nodes, event_id text NOT NULL,
+      observation jsonb NOT NULL, received_at timestamptz DEFAULT now(),
+      status text DEFAULT 'Open', UNIQUE(device_id,event_id));
+CREATE TABLE IF NOT EXISTS assets (
+      incident_id int REFERENCES incidents, asset_id text, state text DEFAULT 'Pending',
+      checksum text, storage_ref text, PRIMARY KEY(incident_id,asset_id));
+CREATE TABLE IF NOT EXISTS revisions (
+      id serial PRIMARY KEY, incident_id int REFERENCES incidents, username text REFERENCES users,
+      status text, note text, updated_at timestamptz DEFAULT now());

@@ -1,0 +1,55 @@
+name: Build and push a multi-platform image
+on:
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        required: true
+      release:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    concurrency: ghcr-${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: tags
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ fromJSON(inputs.release).version }}
+          MINOR: ${{ fromJSON(inputs.release).minor }}
+          STABLE: ${{ fromJSON(inputs.release).stable }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/aerosentinel-$APP"
+          tags="$image:v$VERSION,$image:$VERSION,$image:sha-${GITHUB_SHA:0:12}"
+          if [[ "$STABLE" == true ]]; then
+            tags="$tags,$image:$MINOR,$image:latest"
+          fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/${{ inputs.app }}/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ fromJSON(inputs.release).version }}
+          cache-from: type=gha,scope=${{ inputs.app }}
+          cache-to: type=gha,mode=max,scope=${{ inputs.app }}

@@ -1,0 +1,36 @@
+name: aerosentinel-manager
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aerosentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aerosentinel"]
+      interval: 3s
+      retries: 15
+  manager:
+    image: ghcr.io/${GHCR_OWNER:-voidedstarlight}/aerosentinel-manager:${MANAGER_VERSION:?Choose a published image version}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PGHOST: postgres
+      PGUSER: aerosentinel
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      MQTT_HOST: ${MQTT_HOST:?Set MQTT_HOST}
+      MQTT_PORT: ${MQTT_PORT:-8883}
+      CERT_DIR: /certs
+    volumes:
+      - ./certs:/certs:ro
+volumes:
+  postgres:

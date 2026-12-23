@@ -4,7 +4,7 @@ services:
     image: python:3.12-slim
     command: ["sh", "/demo/certs.sh"]
     volumes:
-      - ./demo:/demo:ro
+      - ../broker:/demo:ro
       - server:/server
       - client:/client
     tmpfs:
@@ -16,11 +16,19 @@ services:
         condition: service_completed_successfully
     command: ["mosquitto", "-c", "/demo/mosquitto.conf"]
     volumes:
-      - ./demo:/demo:ro
+      - ../broker:/demo:ro
       - server:/server:ro
   sensor:
+    build:
+      context: ../..
+      dockerfile: apps/sensor/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
     environment:
       DEVICE_ID: pi07
+      ZONE_ID: east-yard
+      MOCK_INTERVAL_SECONDS: ${MOCK_INTERVAL_SECONDS:-60}
+      CERT_DIR: /certs
       MQTT_HOST: broker
       MQTT_PORT: 8883
     depends_on:
@@ -28,6 +36,8 @@ services:
         condition: service_started
     volumes:
       - client:/certs:ro
+      - data:/data
 volumes:
+  data:
   server:
   client:
