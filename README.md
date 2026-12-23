@@ -8,14 +8,18 @@
 | `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI sensor node | 1832 |
 | `ghcr.io/voidedstarlight/aerosentinel-ground:dev` | Ground-station FPV publisher | Outbound only |
 
-The images support Linux AMD64 and ARM64. A local tag does not publish an
-image. To build the current source from the repository root with Buildx
-and a multi-platform image store, run the following. The ground image also
-requires target-architecture emulation for cross-builds.
+Manager and ground releases publish Linux AMD64 images. Sensor releases
+publish Linux AMD64 and ARM64 images. To build and load the same targets
+locally, run the following from the repository root with Buildx and a
+multi-platform image store.
 
 ```sh
 for app in manager sensor ground; do
-  docker buildx build --platform linux/amd64,linux/arm64 --load \
+  platforms=linux/amd64
+  if [ "$app" = sensor ]; then
+    platforms=linux/amd64,linux/arm64
+  fi
+  docker buildx build --platform "$platforms" --load \
     -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:dev" .
 done
 ```
