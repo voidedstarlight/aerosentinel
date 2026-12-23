@@ -27,7 +27,14 @@ export type Incident = {
     | { username: string; note: string; status: string; updated_at: string }[]
     | null;
 };
+export type GroundStation = {
+  station_id: string;
+  enrolled: boolean;
+  enrollment_expires: string | null;
+};
+
 export type Dashboard = {
+  groundStations?: GroundStation[];
   user: { username: string; admin: boolean };
   connected: boolean;
   nodes: NodeInfo[];

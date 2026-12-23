@@ -192,7 +192,7 @@ the following endpoints on the server that hosts the staff UI.
 
 | Operation | Path | Pilot identity |
 | --- | --- | --- |
-| WHIP publish | `/live/fpv/whip` | `ground-station` |
+| WHIP publish | `/live/fpv/whip` | Enrolled ground station or pilot `ground-station` account |
 | Browser player | `/live/fpv/` | `staff-viewer` |
 | WHEP playback | `/live/fpv/whep` | `staff-viewer` |
 
@@ -211,16 +211,25 @@ disable audio if it is unused, and start publishing. Open the player as
 
 ### Ground-station publisher
 
-Download `install-ground.sh` from a full or ground release. From the ground
-station's deployment directory, run the installer with the campus server's
-name or IP and a trusted copy of the manager CA. Enter the manager's
-`MEDIA_PUBLISH_PASSWORD` when prompted.
+Deploy a manager release that includes ground enrollment. Sign in as an
+administrator and open **Ground stations**. Enter a station ID and generate
+an enrollment bundle. The bundle expires in 15 minutes and can be redeemed
+once. Download `install-ground.sh` from a matching full or ground release and
+run it in the ground station's deployment directory.
 
 ```sh
-bash install-ground.sh 192.168.1.100 /path/to/manager-ca.crt
+bash install-ground.sh 192.168.1.100
 ```
 
-The installer pulls the pinned image and writes `.env`. On a fresh install the
+Paste the bundle at the prompt. The installer uses its server public-key
+fingerprint to authenticate the CA download, then redeems the code over
+verified HTTPS and stores the station's publishing credential in `.env`.
+Use **Issue new bundle** to replace a credential on redemption and **Revoke access**
+to block new publishing connections for that station. Stop any active stream
+at the station when revoking it. Stations share the pilot `fpv` path, which
+accepts one publisher at a time.
+
+On a fresh install the
 publisher stays stopped until launched. `VIDEO_DEVICE` defaults to `/dev/video6` and maps to
 `/dev/video0` inside the container. If the device group differs from the
 default GID of 44, set `VIDEO_GID` to the number reported by

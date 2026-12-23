@@ -14,6 +14,7 @@ import {
   X,
   Activity,
   Video,
+  KeyRound,
 } from "lucide-react";
 import "./style.css";
 
@@ -83,6 +84,31 @@ function App() {
     token: string;
   }>();
   const [busy, setBusy] = useState(false);
+  const [groundBundle, showGroundBundle] = useState<{
+    station: string;
+    bundle: string;
+    expires: string;
+  }>();
+  const [groundBusy, setGroundBusy] = useState(false);
+
+  async function manageGround(station: string, revoke = false) {
+    fail("");
+    showGroundBundle(undefined);
+    setGroundBusy(true);
+    try {
+      if (revoke) {
+        await api("ground-stations/" + encodeURIComponent(station) + "/revoke", {});
+      } else {
+        const { bundle, expires } = await api("ground-stations", { station_id: station });
+        showGroundBundle({ station, bundle, expires });
+      }
+      await load();
+    } catch (err) {
+      fail((err as Error).message);
+    } finally {
+      setGroundBusy(false);
+    }
+  }
   async function manage(
     device: string,
     action: "token" | "disable" | "rotate",
@@ -128,6 +154,7 @@ function App() {
     if (response.status === 401) {
       set(null);
       showEnrollment(undefined);
+      showGroundBundle(undefined);
     }
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
@@ -212,6 +239,12 @@ function App() {
       </div>
     );
   const { nodes, cases, user } = data;
+  const pendingGroundBundle = groundBundle &&
+    Date.parse(groundBundle.expires) > Date.now() &&
+    data.groundStations?.some((station) =>
+      station.station_id === groundBundle.station &&
+      station.enrollment_expires === groundBundle.expires,
+    ) ? groundBundle : undefined;
   const visible = cases.filter((c) => filter === "All" || filter === c.status);
   const active = visible.find((c) => c.id === selected) ?? visible[0];
 
@@ -221,7 +254,7 @@ function App() {
       <header>
         <Brand />
         <nav>
-          {["Incidents", "Edge nodes", "Drone", ...(user.admin ? ["Staff"] : [])].map(
+          {["Incidents", "Edge nodes", "Drone", ...(user.admin ? ["Ground stations", "Staff"] : [])].map(
             (p, i) => (
               <button
                 key={p}
@@ -230,9 +263,10 @@ function App() {
                   go(p);
                   fail("");
                   open(undefined);
+                  showGroundBundle(undefined);
                 }}
               >
-                {[<Layers />, <RadioTower />, <Video />, <UserPlus />][i]}
+                {[<Layers />, <RadioTower />, <Video />, <KeyRound />, <UserPlus />][i]}
                 {p}
               </button>
             ),
@@ -381,6 +415,68 @@ function App() {
                 </section>
               </div>
             )}
+          </>
+        ) : page === "Ground stations" && user.admin ? (
+          <>
+            <section>
+              <h2>Enroll a ground station</h2>
+              <form onSubmit={(event) => {
+                event.preventDefault();
+                const station = new FormData(event.currentTarget).get("station_id");
+                if (typeof station === "string") void manageGround(station);
+              }}>
+                <label>
+                  Station ID
+                  <input name="station_id" required maxLength={64}
+                    pattern="[A-Za-z0-9_\-]+" placeholder="ground-01" />
+                </label>
+                <button disabled={groundBusy}>Generate enrollment bundle</button>
+              </form>
+              {pendingGroundBundle && (
+                <article>
+                  <p>Single-use bundle for {pendingGroundBundle.station} expires {date(pendingGroundBundle.expires)}.</p>
+                  <p>Run the installer on the ground station and paste the bundle when prompted.</p>
+                  <label>
+                    Install command
+                    <textarea readOnly onFocus={(event) => event.target.select()}
+                      value={"bash ~/Downloads/install-ground.sh " + window.location.hostname.replace(/[\[\]]/g, "")} />
+                  </label>
+                  <label>
+                    Enrollment bundle
+                    <textarea readOnly onFocus={(event) => event.target.select()} value={pendingGroundBundle.bundle} />
+                  </label>
+                  <button onClick={() => showGroundBundle(undefined)}>Hide bundle</button>
+                </article>
+              )}
+            </section>
+            {data.groundStations?.map((station) => {
+              const pending = station.enrollment_expires &&
+                Date.parse(station.enrollment_expires) > Date.now();
+              return (
+                <section key={station.station_id}>
+                  <div className="row">
+                    <h2>{station.station_id}</h2>
+                    <span className="badge">
+                      {station.enrolled ? "Enrolled" : pending ? "Awaiting enrollment" : "Inactive"}
+                    </span>
+                  </div>
+                  <div className="device-actions">
+                    <button disabled={groundBusy} onClick={() => manageGround(station.station_id)}>
+                      Issue new bundle
+                    </button>
+                    {(station.enrolled || pending) && (
+                      <button className="revoke" disabled={groundBusy} onClick={() => {
+                        if (window.confirm("Revoke access for " + station.station_id + "?")) {
+                          void manageGround(station.station_id, true);
+                        }
+                      }}>
+                        Revoke access
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            })}
           </>
         ) : page === "Drone" ? (
           <section>

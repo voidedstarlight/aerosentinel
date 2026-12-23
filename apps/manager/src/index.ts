@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { deviceAccess } from "./devices";
+import { groundAccess } from "./ground";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
 import rateLimit from "@fastify/rate-limit";
@@ -84,7 +85,7 @@ async function start() {
     res.header("Cache-Control", "no-store");
     if (req.method !== "GET" && req.headers["x-aerosentinel"] !== "1")
       return res.code(403).send({ error: "Missing request header" });
-    if (["/api/login", "/api/enroll"].includes(req.routeOptions.url)) return;
+    if (["/api/login", "/api/enroll", "/api/ground-enroll"].includes(req.routeOptions.url)) return;
     const { rows } = await db.query(
       `SELECT username,admin FROM sessions JOIN users USING(username)
       WHERE digest=$1 AND expires>now()`,
@@ -183,7 +184,14 @@ async function start() {
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
       (SELECT json_agg(r ORDER BY r.id DESC) FROM revisions r WHERE incident_id=i.id) history
       FROM incidents i ORDER BY id DESC LIMIT 100`);
+    const groundStations = req.user.admin
+      ? (await db.query(
+          `SELECT station_id, password_hash IS NOT NULL AS enrolled, enrollment_expires
+           FROM ground_stations ORDER BY station_id`,
+        )).rows
+      : [];
     return {
+      groundStations,
       user: req.user,
       connected: broker.connected,
       nodes: nodes.rows,
@@ -210,6 +218,7 @@ async function start() {
       return res.code(409).send({ error: "Case closed or unavailable" });
     return {};
   });
+  groundAccess(app, pin);
   await app.listen({ host: "0.0.0.0", port: 1831 });
 }
 start().catch((e) => {

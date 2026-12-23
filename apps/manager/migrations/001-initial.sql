@@ -20,3 +20,8 @@ ALTER TABLE nodes
   ADD COLUMN IF NOT EXISTS enrolled_at timestamptz,
   ADD COLUMN IF NOT EXISTS token_hash text UNIQUE,
   ADD COLUMN IF NOT EXISTS token_expires timestamptz;
+CREATE TABLE IF NOT EXISTS ground_stations (
+      station_id text PRIMARY KEY,
+      enrollment_hash text UNIQUE,
+      enrollment_expires timestamptz,
+      password_hash text);

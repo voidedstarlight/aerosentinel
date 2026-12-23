@@ -20,7 +20,10 @@ async def publish():
         raise ValueError("WHIP_URL must be an HTTPS endpoint without credentials")
 
     tls = ssl.create_default_context(cafile=os.environ["CAMPUS_CA"])
-    auth = ("ground-station", os.environ["MEDIA_PUBLISH_PASSWORD"])
+    auth = (
+        os.getenv("MEDIA_PUBLISH_USERNAME", "ground-station"),
+        os.environ["MEDIA_PUBLISH_PASSWORD"],
+    )
     device = os.environ.get("CAPTURE_DEVICE", "/dev/video0")
     input_format = os.getenv("VIDEO_INPUT_FORMAT")
     capture = [

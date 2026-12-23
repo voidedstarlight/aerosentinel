@@ -48,6 +48,8 @@ services:
         condition: service_started
     environment:
       BEHIND_REVERSE_PROXY: "true"
+      MEDIA_PUBLISH_PASSWORD: "${MEDIA_PUBLISH_PASSWORD:-local-demo-publisher}"
+      MEDIA_VIEW_PASSWORD: "${MEDIA_VIEW_PASSWORD:-local-demo-viewer}"
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}
@@ -72,13 +74,21 @@ services:
   mediamtx:
     image: bluenviron/mediamtx:1.23.0
     restart: unless-stopped
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
     ports:
       - "127.0.0.1:8189:8189/udp"
     environment:
+      SSL_CERT_FILE: /campus-ca.crt
       MTX_WEBRTCADDITIONALHOSTS: "127.0.0.1"
-      MTX_AUTHINTERNALUSERS_0_PASS: "${MEDIA_PUBLISH_PASSWORD:-local-demo-publisher}"
-      MTX_AUTHINTERNALUSERS_1_PASS: "${MEDIA_VIEW_PASSWORD:-local-demo-viewer}"
     volumes:
+      - type: volume
+        source: manager
+        target: /campus-ca.crt
+        read_only: true
+        volume:
+          subpath: ca.crt
       - ../manager/mediamtx.yml:/mediamtx.yml:ro
 volumes:
   postgres:

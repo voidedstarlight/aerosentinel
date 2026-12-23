@@ -52,6 +52,8 @@ services:
         condition: service_started
     environment:
       BEHIND_REVERSE_PROXY: "true"
+      MEDIA_PUBLISH_PASSWORD: "${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}"
+      MEDIA_VIEW_PASSWORD: "${MEDIA_VIEW_PASSWORD:?Set MEDIA_VIEW_PASSWORD}"
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}
@@ -84,10 +86,10 @@ services:
     ports:
       - "8189:8189/udp"
     environment:
+      SSL_CERT_FILE: /campus-ca.crt
       MTX_WEBRTCADDITIONALHOSTS: "${MEDIA_HOST:?Set MEDIA_HOST to the campus server IP or DNS name}"
-      MTX_AUTHINTERNALUSERS_0_PASS: "${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}"
-      MTX_AUTHINTERNALUSERS_1_PASS: "${MEDIA_VIEW_PASSWORD:?Set MEDIA_VIEW_PASSWORD}"
     volumes:
+      - ./certs/ca.crt:/campus-ca.crt:ro
       - ./mediamtx.yml:/mediamtx.yml:ro
 volumes:
   postgres:

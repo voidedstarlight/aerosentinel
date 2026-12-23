@@ -8,6 +8,7 @@ services:
       - "${VIDEO_DEVICE:-/dev/video6}:/dev/video0:rw"
     environment:
       WHIP_URL: ${WHIP_URL:?Set WHIP_URL}
+      MEDIA_PUBLISH_USERNAME: ${MEDIA_PUBLISH_USERNAME:-ground-station}
       MEDIA_PUBLISH_PASSWORD: ${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}
       CAMPUS_CA: /certs/ca.crt
       CAPTURE_DEVICE: /dev/video0

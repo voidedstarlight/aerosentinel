@@ -7,15 +7,9 @@ webrtc: true
 webrtcLocalUDPAddress: :8189
 webrtcIPsFromInterfaces: false
 
-authInternalUsers:
-  - user: ground-station
-    permissions:
-      - action: publish
-        path: fpv
-  - user: staff-viewer
-    permissions:
-      - action: read
-        path: fpv
+authMethod: http
+authHTTPAddress: https://manager:1831/internal/media-auth
+authHTTPExclude: []
 
 paths:
   fpv:
