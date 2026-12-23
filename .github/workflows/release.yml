@@ -1,13 +1,19 @@
-name: Publish release images
+name: Publish tagged images and release
 on:
-  release:
-    types: [published]
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+      - 'manager-v[0-9]*.[0-9]*.[0-9]*'
+      - 'sensor-v[0-9]*.[0-9]*.[0-9]*'
+
+concurrency: release-${{ github.ref }}
 
 permissions:
   contents: read
 
 jobs:
   plan:
+    if: github.event.created
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.plan.outputs.plan }}
@@ -17,10 +23,10 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ github.ref_name }}
         run: node .github/release.cjs
   verify:
+    needs: plan
     uses: ./.github/workflows/ci.yml
   publish:
     needs: [plan, verify]
@@ -35,3 +41,44 @@ jobs:
     with:
       app: ${{ matrix.app }}
       release: ${{ needs.plan.outputs.release }}
+
+  release:
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Compose assets
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          POSTGRES_PASSWORD: validation-only
+          ADMIN_PASSWORD: validation-only
+          MQTT_HOST: broker
+          SENSOR_VERSION: test
+          MANAGER_VERSION: test
+        run: |
+          node .github/compose-assets.cjs
+          docker compose -f manager-compose.yml config -q
+          docker compose -f sensor-compose.yml config -q
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          STABLE: ${{ fromJSON(needs.plan.outputs.release).stable }}
+        run: |
+          assets=(manager-compose.yml sensor-compose.yml)
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            if [[ "$draft" == true ]]; then
+              gh release edit "$TAG" --draft=false
+            fi
+          else
+            flags=(--verify-tag --generate-notes --title "$TAG")
+            if [[ "$STABLE" == false ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG" "${flags[@]}" "${assets[@]}"
+          fi

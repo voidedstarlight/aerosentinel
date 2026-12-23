@@ -20,16 +20,23 @@ done
 
 ### GitHub Actions
 
-Pull requests and pushes to main run CI. Publishing a GitHub Release runs
-CI and the reusable image workflow. Pushing a tag alone does not publish.
-The workflow uses the repository token with Packages write permission.
+Pull requests and pushes to main run CI. Pushing a new version tag runs CI,
+publishes the selected images to GHCR, then creates a GitHub release with
+`manager-compose.yml` and `sensor-compose.yml`. The workflow uses the
+repository token with Packages write access for image publication and
+Contents write access for release creation.
 For existing packages grant this repository Actions write access to them.
 
-| Published release tag | Images |
+| Pushed Git tag | Images |
 | --- | --- |
 | `v0.1.0` | manager and sensor |
 | `manager-v0.1.1` | manager including web |
 | `sensor-v0.1.1` | sensor |
+
+Save the relevant asset as `compose.yml` beside the device's `.env` and
+`certs/` directory. Each built image is pinned to its version tag. On an
+app-specific release the other file requires its usual version variable.
+A suffix such as `-rc.1` creates a GitHub prerelease.
 
 Stable releases publish the full version with and without the leading v,
 a short commit tag (`sha-<12 hex digits>`), the minor line and `latest`.
