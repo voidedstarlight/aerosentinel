@@ -28,6 +28,7 @@ strong,
 h2,
 .badge,
 button,
+nav a,
 .row,
 header,
 nav {
@@ -39,10 +40,12 @@ svg {
   flex-shrink: 0;
 }
 button svg,
+nav a svg,
 .badge svg {
   width: 18px;
 }
 button,
+nav a,
 input,
 textarea,
 select {
@@ -177,11 +180,17 @@ header {
 nav {
   margin-right: auto;
 }
-header button {
+nav a {
+  font-weight: 600;
+  text-decoration: none;
+}
+header button,
+nav a {
   background: transparent;
   color: #cfdee6;
 }
-header .current,
+nav a[aria-current="page"],
+nav a:hover,
 header button:hover {
   background: #204353;
   color: white;
@@ -258,7 +267,7 @@ header button:hover {
     width: 100%;
     gap: 0;
   }
-  nav button {
+  nav a {
     font-size: 13px;
     padding: 8px;
   }

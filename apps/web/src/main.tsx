@@ -17,8 +17,22 @@ import {
   KeyRound,
 } from "lucide-react";
 import "./style.css";
+import pages from "./pages.json";
 
 import type { NodeInfo, Dashboard } from "@aerosentinel/types";
+type Page = keyof typeof pages;
+const pageIcons = {
+  incidents: Layers,
+  "edge-nodes": RadioTower,
+  drone: Video,
+  "ground-stations": KeyRound,
+  staff: UserPlus,
+};
+const pageIds = Object.keys(pages) as Page[];
+const page = pageIds.find((id) =>
+  [`/${id}`, `/${id}/`, `/${id}/index.html`].includes(location.pathname),
+) ?? "incidents";
+const requiresAdmin = (id: Page) => id === "ground-stations" || id === "staff";
 const date = (time: string) => new Date(time).toLocaleString();
 function Brand() {
   return (
@@ -75,7 +89,6 @@ function Illustration() {
 function App() {
   const [data, set] = useState<Dashboard | null>(null),
     [error, fail] = useState(""),
-    [page, go] = useState("Incidents"),
     [selected, select] = useState<number>(),
     [edit, open] = useState<Partial<NodeInfo>>(),
     [filter, filterBy] = useState("All");
@@ -170,6 +183,10 @@ function App() {
   }
   const [updatesOnline, setUpdatesOnline] = useState(false);
   const signedIn = !!data;
+  const accessDenied = !!data && !data.user.admin && requiresAdmin(page);
+  useEffect(() => {
+    if (accessDenied) location.replace("/incidents");
+  }, [accessDenied]);
   useEffect(() => {
     if (!signedIn) {
       void load();
@@ -244,6 +261,7 @@ function App() {
     </>
   );
   const warning = error && <p role="alert">{error}</p>;
+  if (accessDenied) return null;
   if (!data)
     return (
       <div className="login">
@@ -282,23 +300,15 @@ function App() {
       <header>
         <Brand />
         <nav>
-          {["Incidents", "Edge nodes", "Drone", ...(user.admin ? ["Ground stations", "Staff"] : [])].map(
-            (p, i) => (
-              <button
-                key={p}
-                className={page === p ? "current" : ""}
-                onClick={() => {
-                  go(p);
-                  fail("");
-                  open(undefined);
-                  showGroundBundle(undefined);
-                }}
-              >
-                {[<Layers />, <RadioTower />, <Video />, <KeyRound />, <UserPlus />][i]}
-                {p}
-              </button>
-            ),
-          )}
+          {pageIds.filter((id) => user.admin || !requiresAdmin(id)).map((id) => {
+            const Icon = pageIcons[id];
+            return (
+              <a key={id} href={`/${id}`} aria-current={page === id ? "page" : undefined}>
+                <Icon />
+                {pages[id]}
+              </a>
+            );
+          })}
         </nav>
         <span>{user.username}</span>
         <button
@@ -317,13 +327,13 @@ function App() {
       </header>
       <main className="dashboard">
         <div className="row">
-          <h1>{page}</h1>
+          <h1>{pages[page]}</h1>
           <span className={"badge " + (data.connected ? "live" : "")}>
             <Activity /> MQTT {data.connected ? "connected" : "offline"}
           </span>
         </div>
         {warning}
-        {page === "Incidents" ? (
+        {page === "incidents" ? (
           <>
             <div className="row">
               <p>Latest 100 observations · {updatesOnline ? "Live updates" : "Reconnecting"}</p>
@@ -444,7 +454,7 @@ function App() {
               </div>
             )}
           </>
-        ) : page === "Ground stations" && user.admin ? (
+        ) : page === "ground-stations" ? (
           <>
             <section>
               <h2>Enroll a ground station</h2>
@@ -506,7 +516,7 @@ function App() {
               );
             })}
           </>
-        ) : page === "Drone" ? (
+        ) : page === "drone" ? (
           <>
             <section>
               <h2>Live FPV</h2>
@@ -537,7 +547,7 @@ function App() {
               </dl>
             </section>
           </>
-        ) : page === "Edge nodes" ? (
+        ) : page === "edge-nodes" ? (
           <>
             <div className="row">
               <p>{nodes.length} registered devices</p>
@@ -703,7 +713,7 @@ function App() {
               Reviewers can read all cases and record decisions. Use 12–72 bytes
               for passwords.
             </p>
-            <form onSubmit={submit("users", () => go("Incidents"))}>
+            <form onSubmit={submit("users", () => location.assign("/incidents"))}>
               {fields}
               <button>Create account</button>
             </form>

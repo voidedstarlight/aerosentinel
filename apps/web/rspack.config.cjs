@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { HtmlRspackPlugin } = require("@rspack/core");
+const pages = require("./src/pages.json");
 
 module.exports = {
   mode: "production",
@@ -29,5 +30,14 @@ module.exports = {
       { test: /\.css$/, type: "css" },
     ],
   },
-  plugins: [new HtmlRspackPlugin({ template: "./index.html" })],
+  plugins: [
+    new HtmlRspackPlugin({ template: "./index.html" }),
+    ...Object.keys(pages).map(
+      (page) =>
+        new HtmlRspackPlugin({
+          template: "./index.html",
+          filename: `${page}/index.html`,
+        }),
+    ),
+  ],
 };
