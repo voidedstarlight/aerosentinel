@@ -146,7 +146,7 @@ npm ci
 npm run build
 ```
 
-TypeScript compiles `apps/manager` into `dist/manager`. Vite builds `apps/web`
+TypeScript compiles `apps/manager` into `dist/manager`. Rspack builds `apps/web`
 into `dist/manager/public`, served by `@fastify/static`. For `npm start`, export
 `PGHOST`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `ADMIN_PASSWORD`, `MQTT_HOST`
 and `CERT_DIR` in the shell. Use PostgreSQL with pgcrypto available.

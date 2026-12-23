@@ -2,7 +2,7 @@
   "name": "@aerosentinel/web",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && vite build --outDir ../../dist/manager/public --emptyOutDir"
+    "build": "tsc --noEmit && rspack build"
   },
   "dependencies": {
     "lucide-react": "^0.545.0",
@@ -11,10 +11,11 @@
   },
   "devDependencies": {
     "@aerosentinel/types": "1.0.0",
+    "@rspack/cli": "^1.7.12",
+    "@rspack/core": "^1.7.12",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "typescript": "^5",
-    "vite": "^7"
+    "typescript": "^5"
   },
   "version": "0.1.0"
 }

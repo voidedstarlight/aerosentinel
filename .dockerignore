@@ -6,6 +6,7 @@
 !apps/manager/tsconfig.json
 !apps/web/src/**
 !apps/web/index.html
+!apps/web/rspack.config.cjs
 !apps/web/tsconfig.json
 !packages/*/package.json
 !packages/types/index.d.ts
