@@ -141,7 +141,18 @@ async def send_video(video, endpoint, tls, auth, stop, encoder):
                 await peer.close()
 
 
+async def run():
+    if os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true":
+        await publish()
+        return
+    stop = asyncio.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(sig, stop.set)
+    log.info("Ground station ready. FPV publishing is disabled.")
+    await stop.wait()
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    asyncio.run(publish())
+    asyncio.run(run())

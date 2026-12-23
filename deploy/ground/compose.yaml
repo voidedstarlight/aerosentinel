@@ -2,11 +2,13 @@ name: aerosentinel-ground
 services:
   ground:
     image: ghcr.io/${GHCR_OWNER:-voidedstarlight}/aerosentinel-ground:${GROUND_VERSION:?Choose a published image version}
+    restart: unless-stopped
     group_add:
       - "${VIDEO_GID:-44}"
     devices:
       - "${VIDEO_DEVICE:-/dev/video6}:/dev/video0:rw"
     environment:
+      FPV_PUBLISH_ENABLED: ${FPV_PUBLISH_ENABLED:-false}
       WHIP_URL: ${WHIP_URL:?Set WHIP_URL}
       MEDIA_PUBLISH_USERNAME: ${MEDIA_PUBLISH_USERNAME:-ground-station}
       MEDIA_PUBLISH_PASSWORD: ${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}

@@ -218,6 +218,12 @@ async function start() {
       return res.code(409).send({ error: "Case closed or unavailable" });
     return {};
   });
+  app.get("/api/internal/fpv-viewer", async (_req, res) => {
+    const password = process.env.MEDIA_VIEW_PASSWORD;
+    if (!password) return res.code(503).send();
+    const credentials = Buffer.from("staff-viewer:" + password).toString("base64");
+    return res.header("X-FPV-Authorization", "Basic " + credentials).code(204).send();
+  });
   groundAccess(app, pin);
   await app.listen({ host: "0.0.0.0", port: 1831 });
 }

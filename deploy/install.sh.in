@@ -217,7 +217,7 @@ rmdir "$backup" 2>/dev/null || echo "Previous configuration saved in $backup"
 if [[ $app == ground ]]; then
   echo "Installed ground $version in $PWD"
   echo "Set VIDEO_DEVICE and VIDEO_GID in .env for your capture adapter."
-  echo "After confirmed takeoff, start with docker compose up -d ground. Stop on landing with docker compose stop ground."
+  echo "Start the ground station with docker compose up -d ground. It idles by default."
   exit 0
 fi
 if ! docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90; then

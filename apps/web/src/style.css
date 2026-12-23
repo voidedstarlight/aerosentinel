@@ -306,3 +306,11 @@ header button:hover {
   margin: 4px 0 0;
   font-weight: 600;
 }
+
+.fpv-viewer {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #101820;
+}

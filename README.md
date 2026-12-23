@@ -241,8 +241,11 @@ default GID of 44, set `VIDEO_GID` to the number reported by
 If that mode requires a specific input format, such as MJPEG, set
 `VIDEO_INPUT_FORMAT=mjpeg` after checking `v4l2-ctl --list-formats-ext`.
 
-Run `docker compose up -d ground` after confirmed takeoff and
-`docker compose stop ground` on landing. FFmpeg captures and encodes H.264,
+Run `docker compose up -d ground` to keep the ground station online in idle mode.
+Automatic flight gating is pending. For a supervised bench test, set
+`FPV_PUBLISH_ENABLED=true` in `.env` and recreate the service with
+`docker compose up -d ground`. Set it back to `false` and recreate to resume idle mode.
+Signed-in staff can watch the feed in the **Drone** tab. FFmpeg captures and encodes H.264,
 and Python publishes the encoded video to MediaMTX over WHIP. On shutdown the
 publisher stops capture and closes the WHIP session.
 

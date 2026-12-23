@@ -479,18 +479,29 @@ function App() {
             })}
           </>
         ) : page === "Drone" ? (
-          <section>
-            <div className="row">
-              <h2>Drone 01</h2>
-              <span className="badge">Simulated data</span>
-            </div>
-            <dl className="drone-status">
-              <div><dt>Flight status</dt><dd>Grounded</dd></div>
-              <div><dt>Battery</dt><dd>92%</dd></div>
-              <div><dt>Ground station</dt><dd>Connected</dd></div>
-              <div><dt>FPV feed</dt><dd>Off · Awaiting takeoff</dd></div>
-            </dl>
-          </section>
+          <>
+            <section>
+              <h2>Live FPV</h2>
+              <iframe
+                className="fpv-viewer"
+                title="Live drone FPV"
+                src="/fpv-view/fpv/?muted=true&autoplay=true&playsInline=true"
+                allow="autoplay; fullscreen"
+                allowFullScreen
+              />
+            </section>
+            <section>
+              <div className="row">
+                <h2>Drone 01</h2>
+                <span className="badge">Simulated data</span>
+              </div>
+              <dl className="drone-status">
+                <div><dt>Flight status</dt><dd>Grounded</dd></div>
+                <div><dt>Battery</dt><dd>92%</dd></div>
+                <div><dt>Ground station</dt><dd>Connected</dd></div>
+              </dl>
+            </section>
+          </>
         ) : page === "Edge nodes" ? (
           <>
             <div className="row">
