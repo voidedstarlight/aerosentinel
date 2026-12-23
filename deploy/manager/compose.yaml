@@ -1,0 +1,81 @@
+name: aerosentinel-manager
+services:
+  postgres:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aerosentinel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aerosentinel"]
+      interval: 3s
+      retries: 15
+  broker:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    command: ["mosquitto", "-c", "/etc/aerosentinel/mosquitto.conf"]
+    ports:
+      - "${MQTT_PORT:-8883}:8883"
+    configs:
+      - source: mosquitto
+        target: /etc/aerosentinel/mosquitto.conf
+      - source: mqtt_acl
+        target: /etc/aerosentinel/acl
+        uid: "1883"
+        gid: "1883"
+        mode: 0440
+    volumes:
+      - ./broker-certs:/broker-certs:ro
+      - mqtt-data:/mosquitto/data
+  manager:
+    image: ghcr.io/${GHCR_OWNER:-voidedstarlight}/aerosentinel-manager:${MANAGER_VERSION:?Choose a published image version}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    ports:
+      - "127.0.0.1:1833:1833"
+    environment:
+      PGHOST: postgres
+      PGUSER: aerosentinel
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+      SECURE_COOKIE: ${SECURE_COOKIE:-false}
+      MQTT_HOST: broker
+      MQTT_PORT: 8883
+      CERT_DIR: /certs
+    volumes:
+      - ./certs:/certs:ro
+volumes:
+  postgres:
+  mqtt-data:
+
+configs:
+  mosquitto:
+    content: |
+      listener 8883
+      cafile /broker-certs/ca.crt
+      certfile /broker-certs/server.crt
+      keyfile /broker-certs/server.key
+      require_certificate true
+      use_identity_as_username true
+      allow_anonymous false
+      acl_file /etc/aerosentinel/acl
+      persistence true
+      persistence_location /mosquitto/data/
+      log_dest stdout
+  mqtt_acl:
+    content: |
+      pattern write aerosentinel/sensors/%u/events
+      pattern write aerosentinel/sensors/%u/health
+      pattern read aerosentinel/sensors/%u/acks
+
+      user manager
+      topic read aerosentinel/sensors/+/events
+      topic read aerosentinel/sensors/+/health
+      topic write aerosentinel/sensors/+/acks

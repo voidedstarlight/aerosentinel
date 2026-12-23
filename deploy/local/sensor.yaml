@@ -4,7 +4,7 @@ services:
     image: python:3.12-slim
     command: ["sh", "/demo/certs.sh"]
     volumes:
-      - ../broker:/demo:ro
+      - ./broker:/demo:ro
       - server:/server
       - client:/client
     tmpfs:
@@ -16,7 +16,7 @@ services:
         condition: service_completed_successfully
     command: ["mosquitto", "-c", "/demo/mosquitto.conf"]
     volumes:
-      - ../broker:/demo:ro
+      - ./broker:/demo:ro
       - server:/server:ro
   sensor:
     build:

@@ -54,15 +54,17 @@ Sensor tests check the Python payloads against them.
 
 ### Deploy a published version
 
-Copy `deploy/server` to the campus server and `deploy/sensor` to each Pi.
+Copy `deploy/manager` to the campus server and `deploy/sensor` to each Pi.
 Run the matching Bash snippet in the copied directory on first setup.
 Each snippet creates a private `.env` and refuses to overwrite an existing one.
 Keep the database password stable across upgrades.
 
-**Campus server (`deploy/server/compose.yaml`)**
+**Campus server (`deploy/manager/compose.yaml`)**
 
 Generate separate database and administrator passwords, then edit `.env`
-to set `MANAGER_VERSION` and `MQTT_HOST`.
+to set `MANAGER_VERSION`. Docker Compose 2.23.1+ runs the manager, PostgreSQL
+and Mosquitto together. The manager connects to `broker:8883` internally.
+The server's `MQTT_PORT` sets the published TCP port for the Pis (default 8883).
 
 ```bash
 (
@@ -79,7 +81,8 @@ to set `MANAGER_VERSION` and `MQTT_HOST`.
 
 The sensor authenticates to MQTT with a client certificate and needs no
 password. Create its environment file, then set `SENSOR_VERSION`, `MQTT_HOST`,
-`DEVICE_ID` and `ZONE_ID` for this Pi.
+`DEVICE_ID` and `ZONE_ID` for this Pi. Set `MQTT_HOST` to the campus server's
+LAN DNS name or IP address and `MQTT_PORT` to the published broker port.
 
 ```bash
 (umask 077; set -C; cat .env.example > .env)
@@ -87,10 +90,22 @@ password. Create its environment file, then set `SENSOR_VERSION`, `MQTT_HOST`,
 
 **Start each deployment**
 
-On each host install its own `certs/ca.crt`, `certs/client.crt` and
-`certs/client.key` readable by UID 1000. Configure an external MQTT broker
-with per-device ACLs, using `deploy/broker/acl` as a test example. Register
-matching device IDs and zones in the manager. Sign in with
+Use a dedicated MQTT certificate authority. Install the following files
+relative to each Compose file. Keep private keys readable only by the service
+account and keep the CA signing key off the hosts.
+
+| Host | Directory | Files and identity |
+| --- | --- | --- |
+| Campus server | `broker-certs/` | `ca.crt`, `server.crt`, `server.key` readable by UID 1883. Include both `DNS:broker` and the LAN DNS name or IP used by sensors in the certificate SANs. |
+| Campus server | `certs/` | `ca.crt`, `client.crt`, `client.key` readable by UID 1000. Use client certificate CN `manager`. |
+| Each Pi | `certs/` | `ca.crt`, `client.crt`, `client.key` readable by UID 1000. Use a unique client certificate with CN equal to `DEVICE_ID`. |
+
+Mosquitto uses the client certificate CN for topic permissions. Reserve
+`manager` for the incident manager. Sensors publish events and health and
+receive acknowledgments under their own device ID. Register each device
+and zone in the manager. The broker stores persistent data in `mqtt-data`.
+
+Sign in with
 `docker login ghcr.io` using package read access for private images.
 
 ```sh
@@ -114,10 +129,9 @@ All ports use TCP. The standalone Pi and sensor demo publish HTTP on
 `127.0.0.1:1832`. The server and integrated demo publish HTTP on
 `127.0.0.1:1833` for both API and website. The integrated demo keeps the
 sensor's port 1832 internal. There is no separate frontend listener.
-PostgreSQL listens internally on 5432. Manager and sensor connect outbound
-to MQTT over TLS on 8883 by default (`MQTT_PORT`). The demo broker listens
-only on 8883 internally, even though Docker may display the base image's
-1883 metadata. Neither database nor broker publishes a host port.
+PostgreSQL listens internally on 5432. The campus server publishes MQTT
+over mutual TLS on 8883 by default. Allow this port from the sensor LAN.
+The local demo keeps its broker internal.
 Terminate HTTPS at a reverse proxy for LAN access and enable secure cookies.
 For direct loopback HTTP testing set `SECURE_COOKIE=false`.
 

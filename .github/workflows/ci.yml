@@ -36,6 +36,6 @@ jobs:
           SENSOR_VERSION: test
           MANAGER_VERSION: test
         run: |
-          for file in deploy/{server,sensor,local}/compose.yaml deploy/local/sensor.yaml; do
+          for file in deploy/{manager,sensor,local}/compose.yaml deploy/local/sensor.yaml; do
             docker compose -f "$file" config -q
           done
