@@ -55,9 +55,38 @@ Sensor tests check the Python payloads against them.
 ### Deploy a published version
 
 Copy `deploy/server` to the campus server and `deploy/sensor` to each Pi.
-Within each respective directory copy `.env.example` to `.env`, set the image
-version, broker hostname, and device or database settings. Generate distinct
-passwords with `openssl rand -hex 24`. Keep the database password stable.
+Run the matching Bash snippet in the copied directory on first setup.
+Each snippet creates a private `.env` and refuses to overwrite an existing one.
+Keep the database password stable across upgrades.
+
+**Campus server (`deploy/server/compose.yaml`)**
+
+Generate separate database and administrator passwords, then edit `.env`
+to set `MANAGER_VERSION` and `MQTT_HOST`.
+
+```bash
+(
+  set -eC
+  umask 077
+  db=$(openssl rand -hex 32)
+  admin=$(openssl rand -hex 32)
+  sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$db/" \
+      -e "s/^ADMIN_PASSWORD=.*/ADMIN_PASSWORD=$admin/" .env.example > .env
+)
+```
+
+**Sensor (`deploy/sensor/compose.yaml`)**
+
+The sensor authenticates to MQTT with a client certificate and needs no
+password. Create its environment file, then set `SENSOR_VERSION`, `MQTT_HOST`,
+`DEVICE_ID` and `ZONE_ID` for this Pi.
+
+```bash
+(umask 077; set -C; cat .env.example > .env)
+```
+
+**Start each deployment**
+
 On each host install its own `certs/ca.crt`, `certs/client.crt` and
 `certs/client.key` readable by UID 1000. Configure an external MQTT broker
 with per-device ACLs, using `deploy/broker/acl` as a test example. Register
@@ -99,14 +128,25 @@ until a media archive verifies receipt.
 
 ## Incident manager and web app
 
-From the repository root, use Docker Compose v2 and create a private `.env`
-on first launch. If you already have one, add the two passwords to it.
-Keep the same values across restarts. PostgreSQL initializes its database
+**Local stack (`deploy/local/compose.yaml`)**
+
+Run this Bash snippet from the repository root on first launch. If `.env`
+already exists, add only missing passwords. PostgreSQL initializes its
 password once and the manager creates the first administrator only once.
 
+```bash
+(
+  set -eC
+  umask 077
+  db=$(openssl rand -hex 32)
+  admin=$(openssl rand -hex 32)
+  printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\n' "$db" "$admin" > .env
+)
+```
+
+Start the stack with Docker Compose v2.
+
 ```sh
-(umask 077; set -C; printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\n' \
-  "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env)
 docker compose --env-file .env -f deploy/local/compose.yaml up --build -d
 ```
 
