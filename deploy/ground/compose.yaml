@@ -1,0 +1,21 @@
+name: aerosentinel-ground
+services:
+  ground:
+    image: ghcr.io/${GHCR_OWNER:-voidedstarlight}/aerosentinel-ground:${GROUND_VERSION:?Choose a published image version}
+    group_add:
+      - "${VIDEO_GID:-44}"
+    devices:
+      - "${VIDEO_DEVICE:-/dev/video6}:/dev/video0:rw"
+    environment:
+      WHIP_URL: ${WHIP_URL:?Set WHIP_URL}
+      MEDIA_PUBLISH_PASSWORD: ${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}
+      CAMPUS_CA: /certs/ca.crt
+      CAPTURE_DEVICE: /dev/video0
+      VIDEO_INPUT_FORMAT: ${VIDEO_INPUT_FORMAT:-}
+    volumes:
+      - type: bind
+        source: ./ground-ca.crt
+        target: /certs/ca.crt
+        read_only: true
+        bind:
+          create_host_path: false

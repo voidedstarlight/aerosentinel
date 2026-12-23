@@ -6,13 +6,15 @@
 | --- | --- | --- |
 | `ghcr.io/voidedstarlight/aerosentinel-manager:dev` | Fastify manager and compiled React web app | 1831 |
 | `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI sensor node | 1832 |
+| `ghcr.io/voidedstarlight/aerosentinel-ground:dev` | Ground-station FPV publisher | Outbound only |
 
-Both images support Linux AMD64 and ARM64. A local tag does not publish an
+The images support Linux AMD64 and ARM64. A local tag does not publish an
 image. To build the current source from the repository root with Buildx
-and a multi-platform image store, run
+and a multi-platform image store, run the following. The ground image also
+requires target-architecture emulation for cross-builds.
 
 ```sh
-for app in manager sensor; do
+for app in manager sensor ground; do
   docker buildx build --platform linux/amd64,linux/arm64 --load \
     -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:dev" .
 done
@@ -29,12 +31,13 @@ For existing packages grant this repository Actions write access to them.
 
 | Pushed Git tag | Images |
 | --- | --- |
-| `v0.1.0` | manager and sensor |
+| `v0.1.0` | manager, sensor, and ground |
 | `manager-v0.1.1` | manager including web |
 | `sensor-v0.1.1` | sensor |
+| `ground-v0.1.1` | ground |
 
-Full releases attach `install-manager.sh` and `install-sensor.sh`. An app-specific
-tag attaches the installer for the published app.
+Full releases attach `install-manager.sh`, `install-sensor.sh`, and
+`install-ground.sh`. An app-specific tag attaches the installer for the published app.
 A suffix such as `-rc.1` creates a GitHub prerelease.
 
 Stable releases publish the full version with and without the leading v,
@@ -206,15 +209,32 @@ station. Sign in as `ground-station`, select the USB HDMI capture device,
 disable audio if it is unused, and start publishing. Open the player as
 `staff-viewer` in a separate browser profile to test playback.
 
-For a headless ground station, capture the USB device with GStreamer, encode
-H.264 with B-frames disabled, and publish to the WHIP endpoint above. Use a
-WHIP client that supports the relay's HTTP Basic credentials, or configure
-scoped bearer authentication for a bearer-only client. Keep any local
-recording on a separate output.
+### Ground-station publisher
 
-For automatic streaming, run the capture publisher under a ground-station
-supervisor. Start the WHIP session on a fresh, confirmed airborne state and stop
-it immediately on confirmed landing. Expire permission to publish when flight
+Download `install-ground.sh` from a full or ground release. From the ground
+station's deployment directory, run the installer with the campus server's
+name or IP and a trusted copy of the manager CA. Enter the manager's
+`MEDIA_PUBLISH_PASSWORD` when prompted.
+
+```sh
+bash install-ground.sh 192.168.1.100 /path/to/manager-ca.crt
+```
+
+The installer pulls the pinned image and writes `.env`. On a fresh install the
+publisher stays stopped until launched. `VIDEO_DEVICE` defaults to `/dev/video6` and maps to
+`/dev/video0` inside the container. If the device group differs from the
+default GID of 44, set `VIDEO_GID` to the number reported by
+`stat -c '%g' /dev/video6`. The adapter must support **1920×1080 at 30 fps**.
+If that mode requires a specific input format, such as MJPEG, set
+`VIDEO_INPUT_FORMAT=mjpeg` after checking `v4l2-ctl --list-formats-ext`.
+
+Run `docker compose up -d ground` after confirmed takeoff and
+`docker compose stop ground` on landing. FFmpeg captures and encodes H.264,
+and Python publishes the encoded video to MediaMTX over WHIP. On shutdown the
+publisher stops capture and closes the WHIP session.
+
+For automatic streaming, have a ground-station supervisor start the publisher
+on fresh airborne confirmation and stop it immediately on confirmed landing. Expire permission to publish when flight
 state becomes stale. Keep flight state separate from feed state. Report the
 mission ID, stream generation, sequence, timestamp, and reason with each status
 update. Use relay readiness and capture health to distinguish **Starting**,

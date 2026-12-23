@@ -27,6 +27,7 @@ jobs:
       - run: npm run build
       - run: node packages/contracts/export.cjs && git diff --exit-code -- packages/contracts/mqtt
       - run: npm test
+      - run: python -m compileall -q apps/ground/src
       - run: node --test .github/release.test.cjs
       - name: Validate deployment definitions
         env:
@@ -36,10 +37,12 @@ jobs:
           MQTT_PASSWORD: validation-only
           SENSOR_VERSION: test
           MANAGER_VERSION: test
+          GROUND_VERSION: test
+          WHIP_URL: https://192.0.2.1:1833/live/fpv/whip
           MEDIA_HOST: 192.0.2.1
           MEDIA_PUBLISH_PASSWORD: validation-only
           MEDIA_VIEW_PASSWORD: validation-only
         run: |
-          for file in deploy/{manager,sensor,local}/compose.yaml deploy/local/sensor.yaml; do
+          for file in deploy/{manager,sensor,ground,local}/compose.yaml deploy/local/sensor.yaml; do
             docker compose -f "$file" config -q
           done
