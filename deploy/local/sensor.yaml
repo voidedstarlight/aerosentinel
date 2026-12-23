@@ -23,7 +23,7 @@ services:
       context: ../..
       dockerfile: apps/sensor/Dockerfile
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:1832:1832"
     environment:
       DEVICE_ID: pi07
       ZONE_ID: east-yard

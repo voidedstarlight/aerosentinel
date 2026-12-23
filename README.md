@@ -4,17 +4,17 @@
 
 | Image | Workspaces | TCP port |
 | --- | --- | --- |
-| `ghcr.io/voidedstarlight/aerosentinel-manager:v0.1.0` | Fastify manager and compiled React web app | 8080 |
-| `ghcr.io/voidedstarlight/aerosentinel-sensor:v0.1.0` | FastAPI mock sensor | 8000 |
+| `ghcr.io/voidedstarlight/aerosentinel-manager:dev` | Fastify manager and compiled React web app | 1833 |
+| `ghcr.io/voidedstarlight/aerosentinel-sensor:dev` | FastAPI mock sensor | 1832 |
 
 Both images support Linux AMD64 and ARM64. A local tag does not publish an
-image. To reproduce the local release from the repository root with Buildx
+image. To build the current source from the repository root with Buildx
 and a multi-platform image store, run
 
 ```sh
 for app in manager sensor; do
   docker buildx build --platform linux/amd64,linux/arm64 --load \
-    -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:v0.1.0" .
+    -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:dev" .
 done
 ```
 
@@ -72,10 +72,12 @@ reuse named volumes.
 
 ### Port inventory
 
+These ports apply to builds from the current source. The original `v0.1.0` images use the previous ports. Rebuild both images and update the Compose version settings together.
+
 All ports use TCP. The standalone Pi and sensor demo publish HTTP on
-`127.0.0.1:8000`. The server and integrated demo publish HTTP on
-`127.0.0.1:8080` for both API and website. The integrated demo keeps the
-sensor's port 8000 internal. There is no separate frontend listener.
+`127.0.0.1:1832`. The server and integrated demo publish HTTP on
+`127.0.0.1:1833` for both API and website. The integrated demo keeps the
+sensor's port 1832 internal. There is no separate frontend listener.
 PostgreSQL listens internally on 5432. Manager and sensor connect outbound
 to MQTT over TLS on 8883 by default (`MQTT_PORT`). The demo broker listens
 only on 8883 internally, even though Docker may display the base image's
@@ -101,7 +103,7 @@ password once and the manager creates the first administrator only once.
 docker compose --env-file .env -f deploy/local/compose.yaml up --build -d
 ```
 
-Visit [the manager](http://127.0.0.1:8080) and sign in as `admin` with the
+Visit [the manager](http://127.0.0.1:1833) and sign in as `admin` with the
 generated `ADMIN_PASSWORD`. The demo includes PostgreSQL, Mosquitto with
 temporary mutual TLS certificates, and the mock sensor. It uses separate
 volumes from the deployment and standalone sensor demo.
@@ -160,15 +162,15 @@ or use Docker alone from the repository root as shown below.
 export COMPOSE_FILE=deploy/local/sensor.yaml
 docker compose up --build -d
 docker compose ps
-curl http://127.0.0.1:8000/health
-curl -X POST http://127.0.0.1:8000/events
-curl -H 'Content-Type: application/json' -d '{"value":68.2}' http://127.0.0.1:8000/events
+curl http://127.0.0.1:1832/health
+curl -X POST http://127.0.0.1:1832/events
+curl -H 'Content-Type: application/json' -d '{"value":68.2}' http://127.0.0.1:1832/events
 ```
 
 The demo starts a private Mosquitto broker and generates 30-day certificates
 for the broker and pi07. It publishes a 72.4 °C reading at startup and every
 60 seconds. Set `MOCK_INTERVAL_SECONDS=0` before launching for manual triggers
-only. Visit [FastAPI docs](http://127.0.0.1:8000/docs) locally on the Pi.
+only. Visit [FastAPI docs](http://127.0.0.1:1832/docs) locally on the Pi.
 The API binds to host loopback and the broker has no published host port.
 
 Watch the next MQTT messages from the same shell. Trigger another reading
@@ -189,7 +191,7 @@ docker compose exec broker mosquitto_pub -h broker -p 8883 -V mqttv5 -q 1 \
   --cafile /server/ca.crt --cert /server/client.crt --key /server/client.key \
   -t aerosentinel/sensors/pi07/acks \
   -m '{"device_id":"pi07","event_id":"EVENT_ID","status":"accepted"}'
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:1832/health
 docker compose down
 unset COMPOSE_FILE
 ```

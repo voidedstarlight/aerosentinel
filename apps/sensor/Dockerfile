@@ -12,7 +12,7 @@ WORKDIR /app
 COPY --from=wheels /deps/ /usr/local/lib/python3.12/site-packages/
 COPY --from=wheels --chown=1000:1000 /data /data
 COPY apps/sensor/src/ ./
-EXPOSE 8000
+EXPOSE 1832
 USER 1000:1000
 ENV DB_PATH=/data/events.sqlite3 PYTHONDONTWRITEBYTECODE=1
-CMD ["python", "-m", "uvicorn", "sensor:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "sensor:app", "--host", "0.0.0.0", "--port", "1832"]
