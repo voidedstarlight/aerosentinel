@@ -9,15 +9,14 @@
 | `ghcr.io/voidedstarlight/aerosentinel-ground:dev` | Ground-station FPV publisher | Outbound only |
 
 Manager and ground releases publish Linux AMD64 images. Sensor releases
-publish Linux AMD64 and ARM64 images. To build and load the same targets
-locally, run the following from the repository root with Buildx and a
-multi-platform image store.
+publish only Linux ARM64 images. To build and load the same targets
+locally, run the following from the repository root with Buildx.
 
 ```sh
 for app in manager sensor ground; do
   platforms=linux/amd64
   if [ "$app" = sensor ]; then
-    platforms=linux/amd64,linux/arm64
+    platforms=linux/arm64
   fi
   docker buildx build --platform "$platforms" --load \
     -f "apps/$app/Dockerfile" -t "ghcr.io/voidedstarlight/aerosentinel-$app:dev" .
