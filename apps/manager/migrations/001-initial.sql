@@ -25,3 +25,4 @@ CREATE TABLE IF NOT EXISTS ground_stations (
       enrollment_hash text UNIQUE,
       enrollment_expires timestamptz,
       password_hash text);
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';

@@ -49,7 +49,7 @@ services:
     environment:
       BEHIND_REVERSE_PROXY: "true"
       MEDIA_PUBLISH_PASSWORD: "${MEDIA_PUBLISH_PASSWORD:-local-demo-publisher}"
-      MEDIA_VIEW_PASSWORD: "${MEDIA_VIEW_PASSWORD:-local-demo-viewer}"
+      GROUND_STREAM_ID: "${GROUND_STREAM_ID:-fpv}"
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}

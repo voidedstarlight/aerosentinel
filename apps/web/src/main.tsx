@@ -86,6 +86,62 @@ function Illustration() {
   );
 }
 
+function LiveStreamPlayer({ path, title }: { path: string; title: string }) {
+  return <iframe className="stream-viewer" title={title}
+    src={`/media/view/${encodeURIComponent(path)}/?muted=true&autoplay=true&playsInline=true`}
+    allow="autoplay; fullscreen" allowFullScreen />;
+}
+
+function SourceViewer({ device, source }: {
+  device: string;
+  source: NodeInfo["sources"][number];
+}) {
+  const [watch, setWatch] = useState(false);
+  const [path, setPath] = useState("");
+  const [error, setError] = useState("");
+  const name = source.name;
+  useEffect(() => {
+    if (!watch) return;
+    const controller = new AbortController();
+    async function renew() {
+      try {
+        const response = await fetch(`/api/streams/${device}/${name}`, {
+          method: "POST", headers: { "X-AeroSentinel": "1" }, signal: controller.signal,
+        });
+        if (!response.ok) throw Error();
+        const result = await response.json();
+        setPath(result.path);
+        setError("");
+      } catch {
+        if (!controller.signal.aborted) setError("Source unavailable. Retrying…");
+      }
+    }
+    void renew();
+    const timer = window.setInterval(renew, 10000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [device, name, watch]);
+
+  return <section>
+    <div className="row">
+      <h3>{device} · {name}</h3>
+      <button onClick={() => {
+        setWatch(!watch);
+        setError("");
+        setPath("");
+      }} disabled={!watch && source.status !== "ready"}>
+        {watch ? "Close" : "View live"}
+      </button>
+    </div>
+    <p>{source.status} · {source.stream}</p>
+    {watch && (error ? <p>{error}</p> : path && source.stream === "live"
+      ? <LiveStreamPlayer path={path} title={device + " " + name} />
+      : <p>{source.stream === "failed" ? "Connection failed. Retrying…" : "Connecting…"}</p>)}
+  </section>;
+}
+
 function App() {
   const [data, set] = useState<Dashboard | null>(null),
     [error, fail] = useState(""),
@@ -523,14 +579,11 @@ function App() {
                     })[feed.status]}
                   </p>
                 )) : <p>No ground station connected</p>}
-              <iframe
-                className="fpv-viewer"
-                title="Live drone FPV"
-                src="/fpv-view/fpv/?muted=true&autoplay=true&playsInline=true"
-                allow="autoplay; fullscreen"
-                allowFullScreen
-              />
+              <LiveStreamPlayer path={data.groundPath} title="Live drone FPV" />
             </section>
+            {nodes.filter(n => n.enabled).flatMap(n => n.sources.filter(s => s.streamable).map(s =>
+              <SourceViewer key={n.device_id + "/" + s.name} device={n.device_id} source={s} />
+            ))}
             <section>
               <div className="row">
                 <h2>Drone 01</h2>
@@ -608,6 +661,10 @@ function App() {
                 <p>
                   {n.ip} · {n.zone_id}
                 </p>
+                {n.sources.map(source => <p key={source.name}>
+                  {source.name} · {n.enabled && n.last_seen && Date.now() - Date.parse(n.last_seen) < 90000
+                    ? source.status : "unknown"}
+                </p>)}
                 <div className="row">
                   <span
                     className={

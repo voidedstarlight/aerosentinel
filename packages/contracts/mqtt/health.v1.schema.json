@@ -16,6 +16,45 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
+    "sources": {
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+          },
+          "streamable": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "starting",
+              "ready",
+              "fault"
+            ]
+          },
+          "stream": {
+            "type": "string",
+            "enum": [
+              "idle",
+              "starting",
+              "live",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "streamable",
+          "status",
+          "stream"
+        ]
+      }
+    },
     "mqtt_connected": {
       "type": "boolean"
     },

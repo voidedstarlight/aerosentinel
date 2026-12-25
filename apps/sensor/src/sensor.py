@@ -17,7 +17,8 @@ import aiomqtt
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
-from sensors import installed_sensors
+from sources import installed_sources
+from streaming import Lease, Publisher
 
 
 class Settings(BaseModel):
@@ -51,6 +52,8 @@ class Node:
         self.config = config
         self.db = db
         self.mock = mock
+        self.sources = []
+        self.publishers = {}
         self.connected = False
         self.topic = f"aerosentinel/sensors/{config.device}"
         db.execute("""CREATE TABLE IF NOT EXISTS pending (
@@ -83,12 +86,21 @@ class Node:
         count = self.db.execute("SELECT COUNT(*) FROM pending WHERE device=?",
                                 (self.config.device,)).fetchone()[0]
         return {"device_id": self.config.device, "observed_at": timestamp(),
+                "sources": [{"name": s.name, "status": s.status, "stream": s.stream,
+                             "streamable": s.streamable} for s in self.sources],
                 "mock": self.mock, "mqtt_connected": self.connected, "pending": count}
 
     def acknowledge(self, payload):
         try:
             ack = json.loads(payload)
         except (ValueError, UnicodeError):
+            return
+        if isinstance(ack, dict) and ack.get("type") == "stream":
+            try:
+                lease = Lease.model_validate(ack)
+                self.publishers[lease.source].renew(lease)
+            except (ValueError, KeyError):
+                logging.warning("Invalid source lease")
             return
         if (isinstance(ack, dict) and ack.get("device_id") == self.config.device
                 and ack.get("status") == "accepted" and isinstance(ack.get("event_id"), str)):
@@ -112,9 +124,12 @@ class Node:
         return True
 
     async def send(self, client):
+        previous = None
         heartbeat = 0
         while True:
-            if time.monotonic() >= heartbeat:
+            states = [(s.status, s.stream) for s in self.sources]
+            if states != previous or time.monotonic() >= heartbeat:
+                previous = states
                 await client.publish(self.topic + "/health", json.dumps(self.health()), qos=1)
                 heartbeat = time.monotonic() + 30
             if not await self.publish_next(client):
@@ -151,13 +166,18 @@ async def lifespan(app):
     config = Settings.load()
     tls = ssl.create_default_context(cafile=str(config.certs / "ca.crt"))
     with closing(sqlite3.connect(config.database)) as db:
-        sensors = [(sensor, getattr(sensor, "MOCK", False)) for sensor in installed_sensors()]
-        node = app.state.node = Node(config, db, mock=any(mock for _, mock in sensors))
+        sources = list(installed_sources())
+        node = app.state.node = Node(config, db, mock=any(s.mock for s in sources))
+        node.sources = sources
         async with asyncio.TaskGroup() as tasks:
             workers = [tasks.create_task(node.connect(tls))]
-            for sensor, mock in sensors:
-                report = partial(node.raise_incident, mock=mock)
-                workers.append(tasks.create_task(sensor.run(report), name=sensor.__name__))
+            for source in sources:
+                report = partial(node.raise_incident, mock=source.mock)
+                workers.append(tasks.create_task(source.run(report), name=source.name))
+                if source.streamable:
+                    publisher = Publisher(source, config)
+                    node.publishers[source.name] = publisher
+                    workers.append(tasks.create_task(publisher.run()))
             try:
                 yield
             finally:

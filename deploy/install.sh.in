@@ -63,7 +63,7 @@ sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
 envfile="$stage/.env"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
 unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID
-unset MEDIA_HOST MEDIA_PUBLISH_USERNAME MEDIA_PUBLISH_PASSWORD MEDIA_VIEW_PASSWORD
+unset MEDIA_HOST MEDIA_PUBLISH_USERNAME MEDIA_PUBLISH_PASSWORD
 unset WHIP_URL VIDEO_DEVICE VIDEO_GID GROUND_VERSION
 compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
 
@@ -84,11 +84,9 @@ if [[ $app == manager ]]; then
   fi
   echo "MANAGER_VERSION=$version" >> "$envfile"
   echo "MEDIA_HOST=$host" >> "$envfile"
-  for variable in MEDIA_PUBLISH_PASSWORD MEDIA_VIEW_PASSWORD; do
-    if ! grep -q "^${variable}=." "$envfile"; then
-      printf '%s=%s\n' "$variable" "$(openssl rand -hex 32)" >> "$envfile"
-    fi
-  done
+  if ! grep -q '^MEDIA_PUBLISH_PASSWORD=.' "$envfile"; then
+    printf 'MEDIA_PUBLISH_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
+  fi
   if ! grep -q '^MQTT_PASSWORD=.' "$envfile"; then
     password=$(openssl rand -hex 32)
     echo "MQTT_PASSWORD=$password" >> "$envfile"
@@ -122,7 +120,7 @@ elif [[ $app == ground ]]; then
   fi
   url="https://$host:1833"
   if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
-  printf 'GROUND_VERSION=%s\nWHIP_URL=%s/live/fpv/whip\n' "$version" "$url" >> "$envfile"
+  printf "GROUND_VERSION=%s\nWHIP_URL=pending\n" "$version" >> "$envfile"
   if ! grep -q '^VIDEO_DEVICE=.' "$envfile"; then
     echo 'VIDEO_DEVICE=/dev/video6' >> "$envfile"
   fi
@@ -149,8 +147,8 @@ if [[ $app == ground ]]; then
   printf '{"token":"%s"}' "$token" | curl -fsS --cacert "$stage/ground-ca.crt" \
     --pinnedpubkey "sha256//$pin" -H 'Content-Type: application/json' -H 'X-AeroSentinel: 1' \
     --data-binary @- "$url/api/ground-enroll" -o "$stage/response.json"
-  sed -i '/^MEDIA_PUBLISH_PASSWORD=pending$/d' "$envfile"
-  python3 - "$stage/response.json" >> "$envfile" <<'PYTHON'
+  sed -i '/^MEDIA_PUBLISH_PASSWORD=pending$/d; /^WHIP_URL=pending$/d' "$envfile"
+  python3 - "$stage/response.json" "$url" >> "$envfile" <<'PYTHON'
 import json, re, sys
 with open(sys.argv[1]) as response:
     data = json.load(response)
@@ -158,6 +156,10 @@ if not re.fullmatch(r"station-[a-zA-Z0-9_-]{1,64}", data["username"]):
     raise ValueError("Invalid ground station username")
 if not re.fullmatch(r"[0-9a-f]{64}", data["password"]):
     raise ValueError("Invalid ground station password")
+path = data.get("stream_id", "fpv")
+if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", path):
+    raise ValueError("Invalid ground stream ID")
+print(f"WHIP_URL={sys.argv[2]}/live/{path}/whip")
 print("MEDIA_PUBLISH_USERNAME=" + data["username"])
 print("MEDIA_PUBLISH_PASSWORD=" + data["password"])
 PYTHON

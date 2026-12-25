@@ -316,7 +316,7 @@ header button:hover {
   font-weight: 600;
 }
 
-.fpv-viewer {
+.stream-viewer {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;

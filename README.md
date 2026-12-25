@@ -189,29 +189,32 @@ reviewer queue. Set up restricted database permissions, case assignments
 and retention policies before operational use. Asset IDs remain pending
 until a media archive verifies receipt.
 
-### FPV media pilot
+### Live media
 
-The **Drone** tab displays simulated status. For a manual streaming test, use
-the following endpoints on the server that hosts the staff UI.
+The Drone tab shows the ground feed and a View live button for each available
+video source. Edge nodes shows individual source health. The Basler source
+opens the first Basler USB device at startup using pypylon and captures at
+15 fps. It sends a 960 × 600 H.264 preview while requested. The sensor container
+needs read/write permission on the camera USB device for UID 1000. Restart
+the sensor service after connecting a camera that was absent at startup.
 
-| Operation | Path | Pilot identity |
+Each viewer renews demand every 10 seconds. The manager sends a non-retained
+QoS 1 message with type `stream` on the node's existing private `/acks` topic.
+The node stops publishing within about 30 seconds of the last renewal.
+Keep node and manager clocks synchronized. The sensor uses the MQTT hostname
+for HTTPS on port 1833. Publishers and viewers also need UDP 8189 to the relay.
+
+| Operation | Path | Access |
 | --- | --- | --- |
-| WHIP publish | `/live/fpv/whip` | Enrolled ground station or pilot `ground-station` account |
-| Browser player | `/live/fpv/` | `staff-viewer` |
-| WHEP playback | `/live/fpv/whep` | `staff-viewer` |
+| WHIP publish | `/live/<id>/whip` | Enrolled station, pilot publisher or source lease |
+| Browser player | `/media/view/<id>/` | Staff session |
+| WHEP playback | `/media/view/<id>/whep` | Staff session |
 
-The manager installer sets `MEDIA_HOST` to the install address and generates
-separate `MEDIA_PUBLISH_PASSWORD` and `MEDIA_VIEW_PASSWORD` values in `.env`.
-Set those variables explicitly for a manual LAN deployment. The local stack
-defaults to `local-demo-publisher` and `local-demo-viewer`. The browser uses the
-campus CA already required by the staff UI. Direct media connectivity requires
-UDP 8189 from the ground station and viewers to the central server.
-
-For a ground-station bench test, open
-`https://<campus-server>:1833/live/fpv/publish` in a browser on the ground
-station. Sign in as `ground-station`, select the USB HDMI capture device,
-disable audio if it is unused, and start publishing. Open the player as
-`staff-viewer` in a separate browser profile to test playback.
+Source IDs on the relay are SHA-256 hex digests of `device_id/source_name`.
+The manager returns the configured ground stream ID during enrollment.
+The default `fpv` keeps existing station URLs working. If changing
+`GROUND_STREAM_ID`, update existing stations' WHIP URLs too.
+For manual deployments set `MEDIA_HOST` and `MEDIA_PUBLISH_PASSWORD`.
 
 ### Ground-station publisher
 
@@ -297,7 +300,7 @@ volumes from the deployment and standalone sensor demo.
    as `192.0.2.7`. Use **Edit** to update an IPv4 or IPv6 address or zone.
    The address is inventory data. The node publishes through the broker and
    the registry does not change Pi network settings.
-2. Open **Incidents**. The mock sensor samples every 30 seconds. Unregistered
+2. Open **Incidents**. The mock source samples every 30 seconds. Unregistered
    observations stay on the sensor until retried. The latest 100 cases refresh
    every five seconds. Each distinct event creates a case. Reviews record the
    user, time, status and note. Closing a case prevents further edits.
@@ -351,7 +354,7 @@ curl http://127.0.0.1:1832/health
 ```
 
 The demo starts a private Mosquitto broker and generates a server certificate.
-The bundled mock thermal sensor raises an over-temperature alert at startup
+The bundled mock thermal source raises an over-temperature alert at startup
 and every 30 seconds with a reading of 76 °C.
 The API binds to host loopback and the broker has no published host port.
 
@@ -384,11 +387,11 @@ and retry indefinitely, including when the demo is running unattended.
 
 ### Delivery contract
 
-- At startup the node discovers modules in `apps/sensor/src/sensors` and
-  starts those whose `is_installed()` check succeeds. Each module receives
+- At startup the node discovers modules in `apps/sensor/src/sources` and
+  starts each concrete Source subclass whose `is_installed()` check succeeds. Each source receives
   a `raise_incident` callback in its async `run` function. The callback
   assigns an event ID and UTC timestamp and commits the observation to SQLite.
-  The bundled thermal module marks its observations with `mock: true`.
+  The bundled thermal source marks its observations with `mock: true`.
 - `aerosentinel/sensors/<device_id>/events` carries non-retained QoS 1 JSON.
   The receiver should record receipt time, validate the device and zone,
   and deduplicate on device ID and event ID. After a broker PUBACK the

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { deviceAccess } from "./devices";
-import { groundAccess } from "./ground";
+import { mediaAccess, groundPath } from "./media";
+import { groundAccess, authenticateStation } from "./ground";
 import websocket from "@fastify/websocket";
 import type { WebSocket } from "ws";
 import Fastify from "fastify";
@@ -185,7 +186,7 @@ async function start() {
   const feeds = new Map<string, { socket: WebSocket; status: FeedStatus; updatedAt: string }>();
   async function dashboard(user: User) {
     const nodes = await db.query(
-      "SELECT device_id,zone_id,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
+      "SELECT device_id,zone_id,sources,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
     );
     const cases = await db.query(`SELECT i.*,
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
@@ -204,6 +205,7 @@ async function start() {
         station, status, updatedAt,
       })),
       connected: broker.connected,
+      groundPath,
       nodes: nodes.rows,
       cases: cases.rows,
     };
@@ -284,11 +286,7 @@ async function start() {
       const credentials = match && /^([^:]+):(.+)$/.exec(Buffer.from(match[1], "base64").toString());
       if (!credentials) return res.code(401).send();
       const [, user, password] = credentials;
-      const response = await app.inject({
-        method: "POST", url: "/internal/media-auth",
-        payload: { user, password, action: "publish", path: "fpv", protocol: "webrtc" },
-      });
-      if (response.statusCode !== 204) return res.code(401).send();
+      if (!(await authenticateStation(user, password))) return res.code(401).send();
       req.user = { username: user, admin: false };
     },
   }, (socket, req) => {
@@ -350,13 +348,8 @@ async function start() {
       return res.code(409).send({ error: "Case closed or unavailable" });
     return {};
   });
-  app.get("/api/internal/fpv-viewer", async (_req, res) => {
-    const password = process.env.MEDIA_VIEW_PASSWORD;
-    if (!password) return res.code(503).send();
-    const credentials = Buffer.from("staff-viewer:" + password).toString("base64");
-    return res.header("X-FPV-Authorization", "Basic " + credentials).code(204).send();
-  });
-  groundAccess(app, pin);
+  mediaAccess(app, broker);
+  groundAccess(app, pin, groundPath);
   await app.listen({ host: "0.0.0.0", port: 1831 });
 }
 start().catch((e) => {

@@ -41,7 +41,6 @@ jobs:
           WHIP_URL: https://192.0.2.1:1833/live/fpv/whip
           MEDIA_HOST: 192.0.2.1
           MEDIA_PUBLISH_PASSWORD: validation-only
-          MEDIA_VIEW_PASSWORD: validation-only
         run: |
           for file in deploy/{manager,sensor,ground,local}/compose.yaml deploy/local/sensor.yaml; do
             docker compose -f "$file" config -q

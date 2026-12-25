@@ -31,10 +31,17 @@ export const eventSchema = z.object({
   mock: z.boolean().optional(),
 });
 
+export const sourceSchema = z.object({
+  name: identifier,
+  streamable: z.boolean(),
+  status: z.enum(["starting", "ready", "fault"]),
+  stream: z.enum(["idle", "starting", "live", "failed"]),
+});
 export const healthSchema = z.object({
   device_id: identifier,
   observed_at: z.iso.datetime(),
   pending: z.number().int().nonnegative(),
+  sources: z.array(sourceSchema).max(64).optional(),
   mqtt_connected: z.boolean().optional(),
   mock: z.boolean().optional(),
 });
@@ -57,8 +64,8 @@ export async function ingest(topic: string, payload: Buffer) {
   if (kind === "health") {
     const health = healthSchema.parse(body);
     await db.query(
-      "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2 AND enabled",
-      [health.pending, device],
+      "UPDATE nodes SET last_seen=now(), pending=$1, sources=$3 WHERE device_id=$2 AND enabled",
+      [health.pending, device, JSON.stringify(health.sources ?? [])],
     );
     return;
   }

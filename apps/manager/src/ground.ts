@@ -12,7 +12,7 @@ function matches(password: string, expected?: string) {
   return !!expected && timingSafeEqual(digest(password), digest(expected));
 }
 
-export function groundAccess(app: FastifyInstance, pin: string) {
+export function groundAccess(app: FastifyInstance, pin: string, streamId: string) {
   app.post("/api/ground-stations", async (req, res) => {
     if (!req.user.admin)
       return res.code(403).send({ error: "Administrator required" });
@@ -57,35 +57,20 @@ export function groundAccess(app: FastifyInstance, pin: string) {
       );
       if (!rows.length)
         return res.code(403).send({ error: "Invalid or expired enrollment code" });
-      return { username: "station-" + rows[0].station_id, password };
+      return { stream_id: streamId, username: "station-" + rows[0].station_id, password };
     },
   );
+}
 
-  // Called by MediaMTX over the private Docker network.
-  app.post("/internal/media-auth", async (req, res) => {
-    const result = z.object({
-      user: z.string(),
-      password: z.string(),
-      action: z.enum(["publish", "read"]),
-      path: z.literal("fpv"),
-      protocol: z.literal("webrtc"),
-    }).safeParse(req.body);
-    if (!result.success) return res.code(401).send();
-    const { user, password, action } = result.data;
-    if (action === "read" && user === "staff-viewer" &&
-        matches(password, process.env.MEDIA_VIEW_PASSWORD)) return res.code(204).send();
-    if (action === "publish") {
-      if (user === "ground-station" &&
-          matches(password, process.env.MEDIA_PUBLISH_PASSWORD)) return res.code(204).send();
-      const station = identifier.safeParse(user.slice("station-".length));
-      if (user.startsWith("station-") && station.success && tokenSchema.safeParse(password).success) {
-        const { rowCount } = await db.query(
-          "SELECT 1 FROM ground_stations WHERE station_id=$1 AND password_hash=$2",
-          [station.data, hash(password)],
-        );
-        if (rowCount) return res.code(204).send();
-      }
-    }
-    return res.code(401).send();
-  });
+export async function authenticateStation(user: string, password: string) {
+  if (user === "ground-station")
+    return matches(password, process.env.MEDIA_PUBLISH_PASSWORD);
+  const station = identifier.safeParse(user.slice("station-".length));
+  if (!user.startsWith("station-") || !station.success || !tokenSchema.safeParse(password).success)
+    return false;
+  const { rowCount } = await db.query(
+    "SELECT 1 FROM ground_stations WHERE station_id=$1 AND password_hash=$2",
+    [station.data, hash(password)],
+  );
+  return !!rowCount;
 }

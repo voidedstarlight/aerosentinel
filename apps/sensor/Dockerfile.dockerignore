@@ -2,3 +2,5 @@
 !apps/sensor/requirements.txt
 !apps/sensor/src/**
 **/__pycache__
+
+!packages/media/whip.py

@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from sensor import Node, Settings, app
-from sensors import mock_thermal
+from sources import Source, mock_thermal
+from sources.basler import Basler
+from streaming import Publisher
 
 
 class SensorTests(unittest.IsolatedAsyncioTestCase):
@@ -73,12 +75,30 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         node.acknowledge(json.dumps(ack))
         self.assertEqual(node.health()["pending"], 0)
 
+    def test_stream_lease_is_scoped_and_never_acknowledges_an_incident(self):
+        with self.assertRaises(TypeError):
+            Source()
+        source = Basler()
+        publisher = Publisher(source, self.config)
+        self.node.publishers[source.name] = publisher
+        event = self.raise_incident()
+        command = dict(type="stream", source="basler", path="a" * 64, token="b" * 64,
+                       device_id="pi07", event_id=event["event_id"], status="accepted")
+        with patch("streaming.time.time", return_value=100):
+            for expires in (99, 100, 161):
+                self.node.acknowledge(json.dumps(dict(command, expires=expires)))
+            self.assertIsNone(publisher.lease)
+            self.node.acknowledge(json.dumps(dict(command, expires=130)))
+            self.node.acknowledge(json.dumps(dict(command, expires=120)))
+            self.assertEqual(publisher.lease.expires, 130)
+        self.assertEqual(self.node.health()["pending"], 1)
+
     async def test_mock_thermal_polling(self):
         report = Mock()
         with patch.object(mock_thermal.asyncio, "sleep",
                           side_effect=[None, asyncio.CancelledError]) as sleep:
             with self.assertRaises(asyncio.CancelledError):
-                await mock_thermal.run(report)
+                await mock_thermal.MockThermal().run(report)
         self.assertEqual(sleep.await_args_list, [call(30), call(30)])
         self.assertEqual([reading.kwargs["value"] for reading in report.call_args_list],
                          [76.0, 76.0])

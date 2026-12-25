@@ -1,3 +1,5 @@
 **
 !apps/ground/requirements.txt
 !apps/ground/src/*.py
+
+!packages/media/whip.py

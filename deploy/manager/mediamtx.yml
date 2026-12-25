@@ -12,5 +12,6 @@ authHTTPAddress: https://manager:1831/internal/media-auth
 authHTTPExclude: []
 
 paths:
-  fpv:
+  "~^[a-zA-Z0-9_-]{1,64}$":
+    source: publisher
     overridePublisher: false

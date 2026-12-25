@@ -1,4 +1,5 @@
 export type NodeInfo = {
+  sources: { name: string; status: string; stream: string; streamable: boolean }[];
   device_id: string;
   zone_id: string;
   ip: string;
@@ -34,6 +35,7 @@ export type GroundStation = {
 };
 
 export type Dashboard = {
+  groundPath: string;
   feeds?: {
     station: string;
     status: "off" | "starting" | "live" | "interrupted";
