@@ -29,6 +29,17 @@ CREATE TABLE IF NOT EXISTS ground_stations (
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
 
 -- Add migrations below
+-- Preserve existing administrators and give legacy staff least privilege.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role text;
+UPDATE users SET role = CASE WHEN admin THEN 'administrator' ELSE 'reviewer' END WHERE role IS NULL;
+ALTER TABLE users ALTER COLUMN role SET NOT NULL;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login timestamptz;
+DO $$ BEGIN
+  ALTER TABLE users ADD CONSTRAINT account_role CHECK (
+    role IN ('administrator','maintenance','reviewer') AND admin = (role='administrator'));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS system_info jsonb;
 
 -- Preserve incident history when a sensor is renamed or removed.
