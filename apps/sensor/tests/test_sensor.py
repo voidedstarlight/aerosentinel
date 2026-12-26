@@ -43,12 +43,17 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
 
     def test_basler_model_and_boxes(self):
         detector = PersonDetector()
-        self.assertIsNone(detector.detect(np.zeros((1200, 1920, 3), np.uint8)))
+        self.assertEqual(detector.net.opt.num_threads, 1)
+        with patch("sources.person.decode", wraps=decode) as decoder:
+            self.assertIsNone(detector.detect(np.zeros((1200, 1920, 3), np.uint8)))
+        output, left, top, width, height = decoder.call_args.args
+        self.assertEqual(output.shape, (84, 5460))
+        self.assertEqual((left, top, width, height), (0, 8, 640, 400))
         # Two overlapping person proposals and a high-scoring non-person.
-        output = np.array([[320, 320, 320, 200, .9, 0],
-                           [321, 320, 320, 200, .8, 0],
+        output = np.array([[320, 208, 320, 200, .9, 0],
+                           [321, 208, 320, 200, .8, 0],
                            [100, 100, 100, 100, .1, .95]]).T
-        data = decode(output, 0, 120, 640, 400)
+        data = decode(output, 0, 8, 640, 400)
         self.assertEqual(data, dict(count=1, confidence=.9, bounding_boxes=[
             dict(x=.25, y=.25, width=.5, height=.5)]))
 

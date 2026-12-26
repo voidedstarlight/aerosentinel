@@ -96,7 +96,7 @@ class Basler(Source):
                     source_type="visible",
                     observation_type="visible.person_detected",
                     data=data,
-                    rule_revision="yolo11n-ncnn-v1",
+                    rule_revision="yolo11n-ncnn-v2",
                 )
                 active = True
 

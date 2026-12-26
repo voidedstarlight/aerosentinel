@@ -4,7 +4,8 @@ import cv2
 import numpy as np
 
 
-SIZE = 640
+INPUT_WIDTH = 640
+INPUT_HEIGHT = 416
 CONFIDENCE = 0.5
 
 
@@ -14,7 +15,7 @@ class PersonDetector:
 
         model = Path(__file__).with_name("yolo11n")
         self.net = ncnn.Net()
-        self.net.opt.num_threads = 2
+        self.net.opt.num_threads = 1
         if self.net.load_param(str(model / "model.ncnn.param")) or self.net.load_model(
             str(model / "model.ncnn.bin")
         ):
@@ -24,12 +25,14 @@ class PersonDetector:
         import ncnn
 
         height, width = image.shape[:2]
-        scale = SIZE / max(height, width)
+        scale = min(INPUT_WIDTH / width, INPUT_HEIGHT / height)
         w, h = round(width * scale), round(height * scale)
-        left, top = (SIZE - w) // 2, (SIZE - h) // 2
-        padded = np.full((SIZE, SIZE, 3), 114, dtype=np.uint8)
+        left, top = (INPUT_WIDTH - w) // 2, (INPUT_HEIGHT - h) // 2
+        padded = np.full((INPUT_HEIGHT, INPUT_WIDTH, 3), 114, dtype=np.uint8)
         cv2.resize(image, (w, h), dst=padded[top:top+h, left:left+w])
-        pixels = ncnn.Mat.from_pixels(padded, ncnn.Mat.PixelType.PIXEL_BGR2RGB, SIZE, SIZE)
+        pixels = ncnn.Mat.from_pixels(
+            padded, ncnn.Mat.PixelType.PIXEL_BGR2RGB, INPUT_WIDTH, INPUT_HEIGHT
+        )
         pixels.substract_mean_normalize([], [1 / 255] * 3)
         with self.net.create_extractor() as extractor:
             if extractor.input("in0", pixels):
