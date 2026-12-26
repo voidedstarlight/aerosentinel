@@ -11,7 +11,7 @@
   background: var(--paper);
   color: var(--ink);
   font:
-    400 clamp(15px, 1.3021vw, 26px)/1.3 "Geologica Variable",
+    400 clamp(15px, 1vw, 26px)/1.3 "Geologica Variable",
     sans-serif;
 }
 button,
@@ -197,25 +197,22 @@ nav a {
 }
 .atlas {
   height: 100dvh;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
 }
 .map {
-  position: relative;
-  width: max(100vw, 177.778dvh);
-  height: max(56.25vw, 100dvh);
-  background: url("./assets/campus.png") 86.44% center/138.73% 100% no-repeat;
-  grid-area: 1/1;
-  justify-self: center;
+  width: 100%;
+  height: 100%;
+}
+.maplibregl-marker:focus-within,
+.maplibregl-marker:hover {
+  z-index: 2;
 }
 .marker {
-  position: absolute;
+  display: block;
+  position: relative;
   width: 2.8rem;
   height: 2.8rem;
   padding: 0;
   background: none;
-  transform: translate(calc(1.823vw - 50%), calc(1.823vw - 50%));
 }
 .marker.normal:before {
   background-image: url("./assets/normal.svg");
@@ -364,7 +361,6 @@ td i {
   clear: both;
   margin-top: 1rem;
 }
-.mini,
 .camera,
 .center {
   display: grid;
@@ -374,20 +370,22 @@ td i {
   border-radius: 0.7rem;
 }
 .mini {
-  background-image: url("./assets/campus.png");
-  background-size: 570.98% 485.32%;
-  background-position: 78.03% 74.15%;
-  border-radius: 0;
+  width: 100%;
+  aspect-ratio: 2;
+  min-height: 160px;
+}
+.sensor-pin,
+.drone-pin {
+  display: grid;
+  font-size: 1.6rem;
   color: var(--red);
-  font-size: 2rem;
+  filter: drop-shadow(0 1px 2px white);
 }
-.mini.AC4 {
-  background-position: 25.3% 47.91%;
-}
-.mini.drone {
-  background-position: 65.61% 37.04%;
-  font-size: 1.5rem;
-  color: var(--ink);
+.drone-pin {
+  color: white;
+  background: var(--ink);
+  border-radius: 50%;
+  padding: 0.25rem;
 }
 .camera {
   border: 0.16rem solid var(--light);
@@ -524,19 +522,6 @@ dialog .plain {
 [role="alert"] {
   color: #a53113;
 }
-@media (max-aspect-ratio: 16/9) {
-  .atlas {
-    display: block;
-    overflow: auto;
-  }
-  .map {
-    width: 177.778dvh;
-    height: 100dvh;
-  }
-  .marker {
-    transform: translate(calc(3.24dvh - 50%), calc(3.24dvh - 50%));
-  }
-}
 @media (max-width: 850px) {
   .page {
     padding: 5rem 5vw;
@@ -605,12 +590,6 @@ dialog .plain {
 }
 nav.expanded.onmap {
   background: transparent url("./assets/nav.svg") center/106% 160%;
-}
-@media (min-aspect-ratio: 16/9) {
-  .atlas {
-    overflow: auto;
-    display: block;
-  }
 }
 .page:has(.inventory) {
   max-width: 80rem;
@@ -770,29 +749,6 @@ button:disabled {
 .mission button.danger:disabled {
   background: #828282;
   opacity: 1;
-}
-.flight {
-  position: relative;
-  background-position: 59.57% 42.4%;
-}
-.flight > * {
-  position: absolute;
-}
-.flight svg:first-child {
-  left: 32.7%;
-  top: 69%;
-}
-.flight svg:nth-child(2) {
-  left: 62%;
-  top: 26%;
-  font-size: 1.3rem;
-  color: #0d5b8f;
-}
-.flight img {
-  left: 66.5%;
-  top: -4.6%;
-  width: 4.1%;
-  transform: rotate(153.69deg) skewX(28.62deg);
 }
 @media (max-width: 850px) {
   .page:has(.inventory) {

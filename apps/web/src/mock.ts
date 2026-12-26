@@ -2,15 +2,18 @@ export const report =
   "Full report text here... Vestibulum non nibh ultrices nulla tempus semper. Etiam vitae leo tristique, posuere ante sit amet, cursus orci. Quisque ornare, elit nec sodales commodo, mauris mi sodales augue, vitae convallis nibh tortor vel urna. Duis feugiat mi eu lobortis rhoncus. Sed sodales tempor arcu. Curabitur posuere venenatis lectus. Quisque aliquam fringilla maximus. Vivamus eget purus a ante lacinia posuere non sed ipsum. Nunc venenatis purus augue, egestas feugiat turpis volutpat eget. Cras at arcu orci.";
 export const comment =
   "Comment text... Pellentesque at dapibus nisi, convallis facilisis urna. Pellentesque sagittis enim sed velit maximus aliquet. Mauris tincidunt cursus libero, quis gravida turpis. Proin condimentum eros et lectus lobortis, id molestie diam vehicula. In eu pellentesque nunc.";
-const positions: Record<string, [number, number]> = {
-  AC4: [108, 486],
-  AD3: [603, 406],
-  H1: [1266, 245],
-  AD4: [1231, 753],
-  H2: [1396, 409],
+// MapLibre uses longitude, latitude.
+export const center: [number, number] = [-120.5381101, 46.5717719];
+export const positions: Record<string, [number, number]> = {
+  AC4: [-120.5411, 46.5716],
+  AD3: [-120.5392, 46.5722],
+  H1: [-120.5369, 46.5728],
+  AD4: [-120.5365, 46.5708],
+  H2: [-120.5354, 46.572],
+  drone: [-120.5377, 46.5715],
+  flight: [-120.5368, 46.5725],
 };
 export function makeSensor(id: string, area: string, index = -1) {
-  const [x, y] = positions[id] ?? [940, 560];
   const thermal =
     [0, 1, 3, 6, 7, 8, 9, 10].includes(index) || id === "F0"
       ? "Thermal 3.5"
@@ -19,8 +22,6 @@ export function makeSensor(id: string, area: string, index = -1) {
     id,
     name: id,
     area,
-    x,
-    y,
     mapped: !!positions[id] || index === -1,
     archived: false,
     sources: [3, 9].includes(index) ? thermal : "Vision 160/1.6, " + thermal,

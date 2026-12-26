@@ -1,18 +1,12 @@
 import { useEffect, useState } from "react";
-import { MapPin, Drone, Download, Target, Pause } from "lucide-react";
+import { Mini } from "./CampusMap";
+import { Download, Target, Pause } from "lucide-react";
 import { report, type Incident } from "./mock";
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
 }
 export function Dot() {
   return <img className="dot" alt="" src="/assets/online.svg" />;
-}
-export function Mini({ kind }: { kind: string }) {
-  return (
-    <div className={"mini " + kind}>
-      {kind === "drone" ? <Drone /> : <MapPin />}
-    </div>
-  );
 }
 export function Token() {
   const [show, set] = useState(false);

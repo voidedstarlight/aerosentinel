@@ -1,14 +1,8 @@
+import { CampusMap, DronePin, Mini, Pin } from "./CampusMap";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { IncidentList, SensorList } from "./inventory";
-import {
-  Menu,
-  X,
-  LogOut,
-  MapPin,
-  ArrowDownLeft,
-  CircleAlert,
-} from "lucide-react";
+import { Menu, X, LogOut, CircleAlert } from "lucide-react";
 import { api, AccountForm, Staff, type Account } from "./accounts";
 import {
   makeSensor,
@@ -17,16 +11,7 @@ import {
   type Incident,
   type Sensor,
 } from "./mock";
-import {
-  Missions,
-  Details,
-  Status,
-  Mini,
-  Camera,
-  Dot,
-  Chart,
-  Token,
-} from "./panels";
+import { Missions, Details, Status, Camera, Dot, Chart, Token } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
@@ -358,15 +343,7 @@ function Website({ user }: { user: Account }) {
           </div>
           <div>
             <h2>Drone GPS</h2>
-            {mission ? (
-              <div className="mini flight">
-                <MapPin />
-                <ArrowDownLeft />
-                <img src="/assets/aircraft.svg" alt="Drone" />
-              </div>
-            ) : (
-              <Mini kind="drone" />
-            )}
+            <Mini kind={mission ? "flight" : "drone"} />
             <h2>Battery</h2>
             <div className="battery">
               <strong>{mission ? 72 : 82}%</strong>
@@ -384,37 +361,38 @@ function Website({ user }: { user: Account }) {
         </div>
       );
     return (
-      <div className="map">
+      <CampusMap>
+        <DronePin />
         {devices
           .filter((d) => d.mapped && !d.archived)
           .map((d) => {
             const n = cases.filter((c) => c.sensor === d.id && c.open).length;
             return (
-              <button
-                key={d.id}
-                className={
-                  "marker " +
-                  (n ? "alert" : "normal") +
-                  (d.x > 1350 ? " west" : "")
-                }
-                style={{ left: d.x / 19.2 + "%", top: d.y / 10.8 + "%" }}
-                onClick={() => go("/sensors?id=" + d.id)}
-                aria-label={label(d)}
-              >
-                <span>
-                  <img
-                    src={"/assets/" + (n ? "red" : "green") + ".svg"}
-                    alt=""
-                  />
-                  {label(d)}
-                  <small>
-                    {n} open incident{n === 1 ? "" : "s"}
-                  </small>
-                </span>
-              </button>
+              <Pin key={d.id} id={d.id}>
+                <button
+                  className={
+                    "marker " +
+                    (n ? "alert" : "normal") +
+                    (d.id === "H2" ? " west" : "")
+                  }
+                  onClick={() => go("/sensors?id=" + d.id)}
+                  aria-label={label(d)}
+                >
+                  <span>
+                    <img
+                      src={"/assets/" + (n ? "red" : "green") + ".svg"}
+                      alt=""
+                    />
+                    {label(d)}
+                    <small>
+                      {n} open incident{n === 1 ? "" : "s"}
+                    </small>
+                  </span>
+                </button>
+              </Pin>
             );
           })}
-      </div>
+      </CampusMap>
     );
   }
   return (
