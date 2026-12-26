@@ -812,3 +812,17 @@ button:disabled {
     min-width: 90rem;
   }
 }
+.sensor-detail h2 {
+  font-size: 1.32rem;
+}
+.token-row {
+  display: flex;
+  gap: 0.6rem;
+}
+.token-row input {
+  min-width: 0;
+}
+.title > button {
+  display: flex;
+  align-items: center;
+}

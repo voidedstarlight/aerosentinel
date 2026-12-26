@@ -4,7 +4,7 @@
   "properties": {
     "device_id": {
       "type": "string",
-      "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      "pattern": "^[a-zA-Z0-9_-](?:[a-zA-Z0-9_ -]{0,62}[a-zA-Z0-9_-])?$"
     },
     "run_id": {
       "type": "string",

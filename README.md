@@ -26,7 +26,9 @@ The installer checks the bundle against the pinned SHA-256 digest, generates pas
 
 ### 2. Issue device enrollment credentials
 
-For sensors, open **Sensors → Connect sensor**, enter the sensor ID, area ID and IP address, then select **Generate token**. Copy the complete token from **Device Actions** on the new sensor page. If you reload the page or the token expires, generate a replacement there.
+For sensors, open **Sensors → Connect sensor**, enter the sensor ID, zone ID and IP address, then select **Generate token**. Copy the complete token from **Device Actions** on the new sensor page. If you reload the page or the token expires, generate a replacement there.
+
+Sensor and zone IDs may contain internal spaces. Editing either ID under **Device Actions** invalidates the token and disconnects an enrolled sensor. Let the sensor finish sending pending incidents before editing. Generate a new token and re-enroll using `./install.sh` in the existing installation directory. Administrators can delete a sensor while keeping its incident history under **Deleted sensor**.
 
 For ground stations or scripted sensor setup, use the manager API from a trusted administrator workstation with the public CA, Bash, curl and jq. This example prompts for the administrator password and keeps the session cookie in a private temporary file.
 

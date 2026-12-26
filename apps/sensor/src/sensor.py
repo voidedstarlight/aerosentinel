@@ -23,8 +23,8 @@ from streaming import Lease, Publisher
 
 
 class Settings(BaseModel):
-    device: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
-    zone: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    device: str = Field(pattern=r"^[a-zA-Z0-9_-](?:[a-zA-Z0-9_ -]{0,62}[a-zA-Z0-9_-])?$")
+    zone: str = Field(pattern=r"^[a-zA-Z0-9_-](?:[a-zA-Z0-9_ -]{0,62}[a-zA-Z0-9_-])?$")
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     password: str = ""

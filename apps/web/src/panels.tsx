@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Mini } from "./CampusMap";
-import { Download, Target, Pause } from "lucide-react";
+import { ArrowLeft, Download, Target, Pause } from "lucide-react";
 import { report, type Incident } from "./mock";
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
@@ -133,12 +133,14 @@ export function Recording({ title, asset }: { title: string; asset: string }) {
   );
 }
 export function Details({
+  back,
   item: c,
   username,
   manage,
   update,
   location,
 }: {
+  back: () => void;
   item: Incident;
   username: string;
   manage: boolean;
@@ -158,6 +160,13 @@ export function Details({
     <div className="columns">
       <div>
         <h1 className="title">
+          <button
+            className="plain"
+            aria-label="Back to incidents"
+            onClick={back}
+          >
+            <ArrowLeft />
+          </button>
           <span>#{c.id}</span>
           {c.title}
         </h1>

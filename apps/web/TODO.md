@@ -19,7 +19,7 @@ All previews are simulations. No controls command hardware.
 ## Sensors
 - [ ] Load archived state, coordinates and related incidents on the sensor detail page.
 - [ ] Add credential revocation controls for enrolled sensors.
-- [ ] Persist sensor and area renames, archival, restoration and deletion. Preserve linked case history.
+- [ ] Persist sensor archival and restoration.
 - [ ] Replace static CPU, memory and 1/5/10-minute load charts with time series and explicit units.
 - [ ] Replace vision and thermal preview stills with stream leases, error states and freshness checks.
 

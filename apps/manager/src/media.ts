@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { MqttClient } from "mqtt";
 import { z } from "zod";
 import { authenticateStation } from "./ground";
-import { db, identifier } from "./store";
+import { db, identifier, deviceId } from "./store";
 
 export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv");
 const secret = () => randomBytes(32).toString("hex");
@@ -22,7 +22,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
 
   // Overlapping viewer renewals share one publisher.
   app.post("/api/streams/:device/:source", async (req, res) => {
-    const { device, source } = z.object({ device: identifier, source: identifier }).parse(req.params);
+    const { device, source } = z.object({ device: deviceId, source: identifier }).parse(req.params);
     const { rowCount } = await db.query(
       `SELECT 1 FROM nodes WHERE enabled AND device_id=$1 AND last_seen>now()-interval '90 seconds'
        AND sources @> $2::jsonb`,

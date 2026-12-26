@@ -20,7 +20,7 @@ url=${@: -3:1}
 echo "$url" >> requests
 case "$url" in
  */mqtt-ca.crt) echo ca >"$dest" ;;
- */api/*) printf '{"username":"station-1","device_id":"pi07","zone_id":"yard","port":8883,"password":"%064d"}' 1 > "$dest" ;;
+ */api/*) printf '{"username":"station-1","device_id":"East sensor","zone_id":"East yard","port":8883,"password":"%064d"}' 1 > "$dest" ;;
  *) cp "$fixtures/${url##*/}" "$dest"
     if [[ ${CORRUPT:-} && $url == *.tar.gz ]]; then echo bad >> "$dest"; fi ;;
 esac
@@ -39,6 +39,8 @@ for app in manager sensor ground; do
   echo 'SITE_SETTING=keep' >> .env
   if [[ $app != manager ]]; then
     if [[ $app == sensor ]]; then
+      grep -qx 'DEVICE_ID=East sensor' .env
+      grep -qx 'ZONE_ID=East yard' .env
       for args in "ignored" "ignored extra arguments"; do
         read -ra argv <<< "$args"
         printf 'localhost\n%s\n' "$token" | ./install.sh "${argv[@]}"

@@ -9,7 +9,7 @@ import {
   Registration,
   uptime,
 } from "./inventory";
-import { Menu, X, LogOut, CircleAlert } from "lucide-react";
+import { ArrowLeft, Menu, X, LogOut, CircleAlert } from "lucide-react";
 import { api, AccountForm, Staff, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
 import { Missions, Details, Status, Camera, Dot, Chart, Token } from "./panels";
@@ -130,6 +130,7 @@ function Website({ user }: { user: Account }) {
         return (
           <Details
             key={id}
+            back={() => go("/incidents")}
             item={item}
             username={user.username}
             manage={manage}
@@ -174,9 +175,18 @@ function Website({ user }: { user: Account }) {
             devices.map((d) => (d === sensor ? { ...d, ...data } : d)),
           );
         return (
-          <div className="columns">
+          <div className="columns sensor-detail">
             <div>
-              <h1>Sensor {record?.device_id ?? sensor?.name}</h1>
+              <h1 className="title">
+                <button
+                  className="plain"
+                  aria-label="Back to sensors"
+                  onClick={() => go("/sensors")}
+                >
+                  <ArrowLeft />
+                </button>
+                Sensor {record?.device_id ?? sensor?.name}
+              </h1>
               {record ? (
                 <p className="muted">
                   {record.online && <Dot />}
@@ -242,7 +252,6 @@ function Website({ user }: { user: Account }) {
                         first if needed.
                       </li>
                     </ol>
-                    <Registration key={id} id={id} initial={registration} />
                   </>
                 ) : (
                   <p>
@@ -257,8 +266,15 @@ function Website({ user }: { user: Account }) {
                   <Chart title="Load Average" asset="load" />
                 </>
               )}
-              {manage && record && !pending && (
-                <Registration key={id} id={id} />
+              {manage && record && (
+                <Registration
+                  key={id + (pending ? ":new" : ":registered")}
+                  record={record}
+                  initial={pending ? registration : undefined}
+                  admin={admin}
+                  go={go}
+                  refresh={inventory.refresh}
+                />
               )}
               {manage && !record && sensor && (
                 <section>

@@ -351,11 +351,11 @@ function ConnectSensor({
           <h2 id="connect-title">Connect sensor</h2>
           <label>
             Sensor ID
-            <input name="device_id" required pattern="[a-zA-Z0-9_\-]{1,64}" />
+            <input name="device_id" required pattern="[a-zA-Z0-9_ \-]{1,64}" />
           </label>
           <label>
-            Area ID
-            <input name="zone_id" required pattern="[a-zA-Z0-9_\-]{1,64}" />
+            Zone ID
+            <input name="zone_id" required pattern="[a-zA-Z0-9_ \-]{1,64}" />
           </label>
           <label>
             Sensor IP address
@@ -378,12 +378,24 @@ function ConnectSensor({
 }
 
 export function Registration({
-  id,
+  record,
   initial,
+  admin,
+  go,
+  refresh,
 }: {
-  id: string;
+  record: SensorRecord;
   initial?: string;
+  admin: boolean;
+  go: (url: string) => void;
+  refresh: () => void;
 }) {
+  const id = record.device_id;
+  const endpoint = "nodes/" + encodeURIComponent(id);
+  const [edit, setEdit] = useState<"device_id" | "zone_id" | "delete" | null>(
+    null,
+  );
+  const [copied, setCopied] = useState(false);
   const [token, setToken] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -395,11 +407,121 @@ export function Registration({
   return (
     <section>
       <h2>Device Actions</h2>
+      <div className="action">
+        <button disabled={busy} onClick={() => setEdit("device_id")}>
+          Edit sensor ID
+        </button>
+        <button disabled={busy} onClick={() => setEdit("zone_id")}>
+          Edit zone ID
+        </button>
+        {admin && (
+          <button
+            className="danger"
+            disabled={busy}
+            onClick={() => setEdit("delete")}
+          >
+            Delete sensor
+          </button>
+        )}
+      </div>
+      {edit && (
+        <form
+          key={edit}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const value = String(
+              new FormData(e.currentTarget).get("value") ?? "",
+            ).trim();
+            setBusy(true);
+            setError("");
+            try {
+              if (edit === "delete") {
+                await api(endpoint, {}, "DELETE");
+                go("/sensors");
+              } else {
+                if (value !== record[edit]) {
+                  await api(endpoint, { [edit]: value }, "PATCH");
+                  setToken(undefined);
+                  if (edit === "device_id")
+                    go("/sensors?id=" + encodeURIComponent(value));
+                  else refresh();
+                }
+              }
+              setEdit(null);
+            } catch (err) {
+              setError(String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {edit === "delete" ? (
+            <p>
+              Delete {id}? All incidents started by this sensor will be kept
+              with the sensor ID “Deleted sensor”. This cannot be undone.
+            </p>
+          ) : (
+            <>
+              <label>
+                {edit === "device_id" ? "Sensor ID" : "Zone ID"}
+                <input
+                  autoFocus
+                  name="value"
+                  required
+                  maxLength={64}
+                  defaultValue={record[edit]}
+                  pattern="[a-zA-Z0-9_ \-]{1,64}"
+                />
+              </label>
+              <p>
+                Saving a change invalidates the current token.{" "}
+                {record.enrolled_at && "The sensor will disconnect. "}Generate a
+                new token and run the installer again to register it.
+              </p>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            className="plain"
+            onClick={() => setEdit(null)}
+          >
+            Cancel
+          </button>{" "}
+          <button disabled={busy} className={edit === "delete" ? "danger" : ""}>
+            {edit === "delete" ? "Confirm deletion" : "Save"}
+          </button>
+        </form>
+      )}
+
       {token && (
-        <label>
-          Registration token
-          <input readOnly value={token} onFocus={(e) => e.target.select()} />
-        </label>
+        <div>
+          <label htmlFor="registration-token">Registration token</label>
+          <div className="token-row">
+            <input
+              id="registration-token"
+              readOnly
+              value={token}
+              onFocus={(e) => e.target.select()}
+            />
+            <button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(token);
+                  setCopied(true);
+                  setError("");
+                  setTimeout(() => setCopied(false), 2000);
+                } catch {
+                  setError(
+                    "Copy failed. Select the token and copy it manually.",
+                  );
+                }
+              }}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        </div>
       )}
       <p>
         Tokens work once and expire after 15 minutes. Generating a new token
@@ -412,7 +534,8 @@ export function Registration({
           setBusy(true);
           setError("");
           try {
-            const result = await api("nodes/" + id + "/token", {});
+            const result = await api(endpoint + "/token", {});
+            setCopied(false);
             setToken(result.token);
           } catch (err) {
             setError(String(err));
@@ -428,6 +551,7 @@ export function Registration({
 }
 
 export function useSensors(path: string | null) {
+  const [revision, reload] = useState(0);
   const [snapshot, setSnapshot] = useState<{
     path: string;
     devices: SensorRecord[];
@@ -456,9 +580,10 @@ export function useSensors(path: string | null) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [path]);
+  }, [path, revision]);
 
   return {
+    refresh: () => reload((n) => n + 1),
     devices: snapshot?.path === path ? snapshot.devices : undefined,
     failed,
   };
@@ -498,7 +623,7 @@ export function SensorList({
         "Memory Usage",
         "Software Version",
       ]}
-      select={(id) => go("/sensors?id=" + id)}
+      select={(id) => go("/sensors?id=" + encodeURIComponent(id))}
       rows={devices.map((d) => {
         const info = d.system_info;
         const sources = info

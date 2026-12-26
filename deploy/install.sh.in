@@ -129,7 +129,7 @@ import json, re, sys
 with open(sys.argv[1]) as response:
     data = json.load(response)
 for field in ("device_id", "zone_id"):
-    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", data[field]):
+    if not re.fullmatch(r"[a-zA-Z0-9_-](?:[a-zA-Z0-9_ -]{0,62}[a-zA-Z0-9_-])?", data[field]):
         raise ValueError(field)
 if not re.fullmatch(r"[0-9a-f]{64}", data["password"]) or not 1 <= int(data["port"]) <= 65535:
     raise ValueError("Invalid MQTT credentials")

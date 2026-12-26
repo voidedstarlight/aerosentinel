@@ -8,18 +8,21 @@ export const updates = new EventEmitter();
 export const db = new Pool();
 db.on("error", (e) => console.error(e.message));
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
-export const deviceId = identifier.refine(
-  (id) => !["manager", "incident-manager"].includes(id),
+export const sensorId = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-](?:[a-zA-Z0-9_ -]{0,62}[a-zA-Z0-9_-])?$/);
+export const deviceId = sensorId.refine(
+  (id) => !["manager", "incident-manager", "Deleted sensor"].includes(id),
 );
 export const nodeSchema = z.object({
   device_id: deviceId,
-  zone_id: identifier,
+  zone_id: sensorId,
   ip: z.union([z.ipv4(), z.ipv6()]),
 });
 export const eventSchema = z.object({
   schema_version: z.literal(1),
-  device_id: identifier,
-  zone_id: identifier,
+  device_id: sensorId,
+  zone_id: sensorId,
   event_id: identifier,
   observed_at: z.iso.datetime({ offset: true }),
   type: z.literal("surface_temperature"),
@@ -38,12 +41,12 @@ export const sourceSchema = z.object({
   stream: z.enum(["idle", "starting", "live", "failed"]),
 });
 export const healthSchema = z.object({
-  device_id: identifier,
+  device_id: sensorId,
   observed_at: z.iso.datetime(),
   pending: z.number().int().nonnegative(),
   mqtt_connected: z.boolean().optional(),
 });
-const run = { device_id: identifier, run_id: z.uuid() };
+const run = { device_id: sensorId, run_id: z.uuid() };
 const bytes = z.int().nonnegative();
 export const infoSchema = z.object({
   ...run,
@@ -93,7 +96,7 @@ export function clearMetrics(device: string) {
 }
 
 export const acknowledgmentSchema = z.object({
-  device_id: identifier,
+  device_id: sensorId,
   event_id: identifier,
   status: z.literal("accepted"),
 });

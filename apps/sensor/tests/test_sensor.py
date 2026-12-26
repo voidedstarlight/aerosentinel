@@ -165,6 +165,10 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(health["pending"], 0)
             self.assertEqual(client.post("/events").status_code, 404)
 
+    def test_spaces_in_sensor_and_zone(self):
+        config = Settings(**(self.config.model_dump() | {"device": "East sensor", "zone": "East yard"}))
+        self.assertEqual((config.device, config.zone), ("East sensor", "East yard"))
+
     def test_reject_topic_in_device_id(self):
         with self.assertRaises(ValidationError):
             Settings(**(self.config.model_dump() | {"device": "pi07/#"}))

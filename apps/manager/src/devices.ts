@@ -181,5 +181,36 @@ export function deviceAccess(client: MqttClient) {
       return { device_id: username, zone_id, password };
     });
   }
-  return { manage, enroll };
+  async function change(
+    username: string,
+    edit: { device_id?: string; zone_id?: string } | null,
+  ) {
+    return locked(async (tx) => {
+      const {
+        rows: [node],
+      } = await tx.query(
+        "SELECT zone_id, enrolled_at FROM nodes WHERE device_id=$1 FOR UPDATE",
+        [username],
+      );
+      if (!node)
+        throw Object.assign(new Error("Unknown sensor"), { statusCode: 404 });
+      const id = edit?.device_id ?? username;
+      const zone = edit?.zone_id ?? node.zone_id;
+      if (edit && id === username && zone === node.zone_id) return;
+      if (edit) {
+        await tx.query(
+          `UPDATE nodes SET device_id=$2, zone_id=$3, enrolled_at=NULL,
+           last_seen=NULL, system_info=NULL, sources='[]', pending=NULL,
+           token_hash=NULL, token_expires=NULL WHERE device_id=$1`,
+          [username, id, zone],
+        );
+      } else {
+        await tx.query("DELETE FROM nodes WHERE device_id=$1", [username]);
+      }
+      if (node.enrolled_at)
+        await command("disableClient", { username }, "Client not found");
+      clearMetrics(username);
+    });
+  }
+  return { manage, enroll, change };
 }

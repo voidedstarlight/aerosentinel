@@ -88,6 +88,8 @@ async function start() {
       return res
         .code(400)
         .send({ error: "Invalid " + err.issues[0].path.join(".") });
+    if (err.constraint === "nodes_pkey")
+      return res.code(409).send({ error: "Sensor ID already assigned" });
     if (err.code === "23505")
       return res.code(409).send({ error: "IP address already assigned" });
     if (err.statusCode && err.statusCode < 500)
@@ -230,7 +232,8 @@ async function start() {
       if (req.user.role === "reviewer")
         return res.code(403).send({ error: "Maintenance access required" });
       const node = nodeSchema.parse(req.body);
-      const token = req.method === "POST" ? randomBytes(32).toString("hex") : null;
+      const token =
+        req.method === "POST" ? randomBytes(32).toString("hex") : null;
       const conflict =
         req.method === "POST"
           ? "DO NOTHING"
@@ -251,6 +254,25 @@ async function start() {
       return token ? { token: pin + "." + token } : {};
     },
   });
+  app.patch("/api/nodes/:device", async (req, res) => {
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
+    const { device } = z.object({ device: deviceId }).parse(req.params);
+    const edit = nodeSchema
+      .pick({ device_id: true, zone_id: true })
+      .partial()
+      .strict()
+      .parse(req.body);
+    await devices.change(device, edit);
+    return {};
+  });
+  app.delete("/api/nodes/:device", async (req, res) => {
+    if (req.user.role !== "administrator")
+      return res.code(403).send({ error: "Administrator access required" });
+    const { device } = z.object({ device: deviceId }).parse(req.params);
+    await devices.change(device, null);
+    return {};
+  });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
   const feeds = new Map<
     string,
@@ -260,7 +282,9 @@ async function start() {
     const nodes = await db.query(
       "SELECT device_id,zone_id,sources,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
     );
-    const cases = await db.query(`SELECT i.*,
+    const cases =
+      await db.query(`SELECT i.id, i.event_id, i.observation, i.status, i.received_at,
+      COALESCE(i.device_id, 'Deleted sensor') AS device_id,
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
       (SELECT json_agg(r ORDER BY r.id DESC) FROM revisions r WHERE incident_id=i.id) history
       FROM incidents i ORDER BY id DESC LIMIT 100`);
@@ -310,7 +334,7 @@ async function start() {
   });
   app.get("/api/incidents", async () => {
     const { rows } = await db.query(`
-      SELECT i.id, i.device_id, i.status,
+      SELECT i.id, COALESCE(i.device_id, 'Deleted sensor') AS device_id, i.status,
              i.observation->>'observed_at' AS observed_at,
              i.observation->>'zone_id' AS zone_id,
              i.observation->>'rule_revision' AS rule_revision,

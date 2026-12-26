@@ -30,3 +30,14 @@ ALTER TABLE nodes ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
 
 -- Add migrations below
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS system_info jsonb;
+
+-- Preserve incident history when a sensor is renamed or removed.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='incidents'::regclass
+             AND conname='incidents_device_id_fkey' AND confdeltype <> 'n') THEN
+    ALTER TABLE incidents DROP CONSTRAINT incidents_device_id_fkey,
+      ADD CONSTRAINT incidents_device_id_fkey FOREIGN KEY (device_id)
+      REFERENCES nodes(device_id) ON UPDATE CASCADE ON DELETE SET NULL;
+  END IF;
+END $$;
