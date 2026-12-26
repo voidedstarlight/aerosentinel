@@ -22,11 +22,13 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-manager.sh 192.168.1.100
 ```
 
-The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list uses PostgreSQL. Other operational screens still use [mock data](apps/web/TODO.md).
+The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Sensor charts, map locations, incident previews and camera streams still use [mock data](apps/web/TODO.md).
 
 ### 2. Issue device enrollment credentials
 
-The website's mock tokens cannot enroll devices. Use the manager API from a trusted administrator workstation with the public CA, Bash, curl and jq. This example prompts for the administrator password and keeps the session cookie in a private temporary file.
+For sensors, open **Sensors → Connect sensor**, enter the sensor ID, area ID and IP address, then select **Generate token**. Copy the complete token from **Device Actions** on the new sensor page. If you reload the page or the token expires, generate a replacement there.
+
+For ground stations or scripted sensor setup, use the manager API from a trusted administrator workstation with the public CA, Bash, curl and jq. This example prompts for the administrator password and keeps the session cookie in a private temporary file.
 
 ```bash
 base=https://192.168.1.100:1833
@@ -54,10 +56,12 @@ Issue only the credentials you need. Pass each one-time value privately to its h
 
 ### 3. Sensor
 
+Enter the manager address and registration token when prompted. For unattended setup, pass exactly two arguments in that order. Any other argument count prompts for both. The manager and ground station installers prompt for missing values. Prefer prompts for secrets because command arguments can appear in process listings and shell history.
+
 ```bash
 mkdir -m 700 sensor && cd sensor
 curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-sensor.sh
-bash install-sensor.sh 192.168.1.100
+bash install-sensor.sh
 curl -fsS http://127.0.0.1:1832/health
 ```
 
@@ -101,7 +105,7 @@ Run one of these commands in the application's installation directory during a m
 
 The updater downloads the archive and its SHA-256 file, validates Compose, pulls images, saves previous release files in a private `.previous.*` directory and runs Compose with health checks. It preserves local credentials, certificates and named volumes. Updates can restart services, including the ground publisher. Keep backups of persistent data and protect previous configuration directories. A failed health check requires inspection.
 
-To **re-enroll** a sensor or ground station, obtain a fresh one-time value and run `./install.sh` in its existing installation directory. It reads the saved manager host, skips installation and pulls, and refreshes enrollment credentials and trust material. A manager rerun leaves its credentials alone. If initial enrollment was interrupted after extraction, retry with `./install.sh HOST`.
+To **re-enroll** a sensor or ground station, obtain a fresh one-time value and run `./install.sh` in its existing installation directory. Enter the manager host and token again. The installer skips image pulls and refreshes enrollment credentials and trust material. A manager rerun leaves its credentials alone. If initial enrollment was interrupted after extraction, retry with `./install.sh`.
 
 ### Configuration layers
 

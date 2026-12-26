@@ -31,16 +31,25 @@ token=$(printf '%043d=.%064d' 0 1)
 for app in manager sensor ground; do
   mkdir "$tmp/$app"
   cd "$tmp/$app"
-  bash "$fixtures/install-$app.sh" localhost "$token"
+  printf 'localhost\n%s\n' "$token" | bash "$fixtures/install-$app.sh"
   test -s .env
   compose_args='compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml'
   (cd "$tmp" && "./$app/start.sh" && "./$app/stop.sh")
   [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
   if [[ $app != manager ]]; then
+    if [[ $app == sensor ]]; then
+      for args in "ignored" "ignored extra arguments"; do
+        read -ra argv <<< "$args"
+        printf 'localhost\n%s\n' "$token" | ./install.sh "${argv[@]}"
+        grep -qx MANAGER_HOST=localhost .env
+      done
+    fi
     ./install.sh localhost "$token"
     test "$(grep -c ' pull$' calls)" = 1
-    test "$(grep -c '/api/' requests)" = 2
+    expected=2
+    if [[ $app == sensor ]]; then expected=4; fi
+    test "$(grep -c '/api/' requests)" = "$expected"
     grep -q '^SITE_SETTING=keep$' .env
   fi
   cp .env before

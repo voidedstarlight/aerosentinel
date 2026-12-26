@@ -29,3 +29,4 @@ CREATE TABLE IF NOT EXISTS ground_stations (
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
 
 -- Add migrations below
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS system_info jsonb;

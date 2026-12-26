@@ -20,12 +20,21 @@ if [[ -f .env ]]; then
     exit 0
   fi
   existing=true
-  host=$(sed -n 's/^MANAGER_HOST=//p' .env)
-  echo "Using existing installation. Re-enrolling with $host."
-else
-  host=${1:-}
 fi
-[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Usage: ./install.sh HOST"
+host=${1:-}
+bundle=${2:-}
+if [[ $app == sensor && $# != 2 ]]; then
+  host=
+  bundle=
+fi
+if [[ -z $host ]]; then
+  read -rp "Manager server IP or hostname: " host
+fi
+[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
+if [[ $app != manager && -z $bundle ]]; then
+  read -rsp "Registration token: " bundle
+  printf '\n'
+fi
 stage=$(mktemp -d "$PWD/.installing.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 envfile="$stage/.env"
@@ -66,10 +75,9 @@ else
   url="https://$host:1833"
   if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
   if $existing; then
-    sed -E '/^(WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
-  else
-    echo "MANAGER_HOST=$host" > "$envfile"
+    sed -E '/^(MANAGER_HOST|WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
   fi
+  echo "MANAGER_HOST=$host" >> "$envfile"
   if [[ $app == ground ]]; then
     printf 'WHIP_URL=pending\nMEDIA_PUBLISH_PASSWORD=pending\n' >> "$envfile"
   else
@@ -80,12 +88,6 @@ images=$("${compose[@]}" config --images)
 grep -Fxq "$image" <<< "$images" || fail "Pinned image missing"
 if ! $existing; then "${compose[@]}" pull; fi
 if [[ $app != manager ]]; then
-  bundle=${2:-}
-  if $existing && [[ $# == 1 && ${1:-} == *=.* ]]; then bundle=$1; fi
-  if [[ -z $bundle ]]; then
-    read -rs -p "One-time enrollment bundle: " bundle
-    printf '\n'
-  fi
   pin=${bundle%%.*}
   token=${bundle#*.}
   [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[a-f0-9]{64}$ ]] || fail "Invalid enrollment bundle"

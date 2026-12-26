@@ -1,5 +1,5 @@
 import { api } from "./accounts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronsLeft,
   ChevronLeft,
@@ -15,7 +15,7 @@ type Row = {
 };
 const widths: Record<string, number[]> = {
   "All incidents": [190, 90, 335, 350, 215, 170, 185, 210, 93],
-  Sensors: [120, 101, 254, 186, 339, 120, 268, 186, 193],
+  Sensors: [170, 101, 254, 186, 339, 120, 268, 186, 193],
 };
 function Inventory({
   title,
@@ -272,12 +272,14 @@ type SensorRecord = {
   device_id: string;
   zone_id: string;
   ip: string;
+  enrolled_at: string | null;
   enabled: boolean;
   online: boolean;
   incidents: number[];
   system_info: {
     sources: { description: string }[];
     version: string;
+    memory_total_bytes: number | null;
     cpu_count: number | null;
   } | null;
   metrics: {
@@ -288,7 +290,7 @@ type SensorRecord = {
   } | null;
 };
 
-function uptime(seconds: number) {
+export function uptime(seconds: number) {
   if (seconds < 60) return seconds + "s";
   if (seconds < 3600) return Math.floor(seconds / 60) + "m";
   const hours = Math.floor(seconds / 3600);
@@ -297,24 +299,150 @@ function uptime(seconds: number) {
     : Math.floor(hours / 24) + "d " + (hours % 24) + "h";
 }
 
-export function SensorList({
-  manage,
-  go,
+export function sensorStatus(d: SensorRecord) {
+  if (!d.enrolled_at) return "Not registered";
+  return d.online ? "Online" : d.enabled ? "Offline" : "Disabled";
+}
+
+function ConnectSensor({
+  created,
 }: {
-  manage: boolean;
-  go: (url: string) => void;
+  created: (id: string, token: string) => void;
 }) {
-  const [devices, setDevices] = useState<SensorRecord[]>();
-  const [failed, setFailed] = useState(false);
-  const [revision, refresh] = useState(0);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <>
+      <button
+        onClick={() => {
+          setError("");
+          dialog.current?.showModal();
+        }}
+      >
+        + Connect sensor
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby="connect-title"
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const device_id = String(data.get("device_id")).trim();
+            const zone_id = String(data.get("zone_id")).trim();
+            const ip = String(data.get("ip")).trim();
+            setBusy(true);
+            setError("");
+            try {
+              const { token } = await api("nodes", { device_id, zone_id, ip });
+              created(device_id, token);
+            } catch (err) {
+              setError(String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <h2 id="connect-title">Connect sensor</h2>
+          <label>
+            Sensor ID
+            <input name="device_id" required pattern="[a-zA-Z0-9_\-]{1,64}" />
+          </label>
+          <label>
+            Area ID
+            <input name="zone_id" required pattern="[a-zA-Z0-9_\-]{1,64}" />
+          </label>
+          <label>
+            Sensor IP address
+            <input name="ip" required />
+          </label>
+          {error && <p role="alert">{error}</p>}
+          <button
+            type="button"
+            className="plain"
+            disabled={busy}
+            onClick={() => dialog.current?.close()}
+          >
+            Cancel
+          </button>{" "}
+          <button disabled={busy}>Generate token</button>
+        </form>
+      </dialog>
+    </>
+  );
+}
+
+export function Registration({
+  id,
+  initial,
+}: {
+  id: string;
+  initial?: string;
+}) {
+  const [token, setToken] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
+    if (!token) return;
+    const timer = setTimeout(() => setToken(undefined), 15 * 60 * 1000);
+    return () => clearTimeout(timer);
+  }, [token]);
+  return (
+    <section>
+      <h2>Device Actions</h2>
+      {token && (
+        <label>
+          Registration token
+          <input readOnly value={token} onFocus={(e) => e.target.select()} />
+        </label>
+      )}
+      <p>
+        Tokens work once and expire after 15 minutes. Generating a new token
+        invalidates the previous one.
+      </p>
+      {error && <p role="alert">{error}</p>}
+      <button
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            const result = await api("nodes/" + id + "/token", {});
+            setToken(result.token);
+          } catch (err) {
+            setError(String(err));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {token ? "Replace token" : "Generate token"}
+      </button>
+    </section>
+  );
+}
+
+export function useSensors(path: string | null) {
+  const [snapshot, setSnapshot] = useState<{
+    path: string;
+    devices: SensorRecord[];
+  }>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!path) return;
     let stopped = false;
     let timer: number;
-    async function refresh() {
+    const refresh = async () => {
       try {
         const records = await api("sensors");
         if (!stopped) {
-          setDevices(records);
+          setSnapshot({ path, devices: records });
           setFailed(false);
         }
       } catch {
@@ -322,37 +450,31 @@ export function SensorList({
       } finally {
         if (!stopped) timer = window.setTimeout(refresh, 5000);
       }
-    }
+    };
     refresh();
     return () => {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [revision]);
+  }, [path]);
 
-  if (failed || !devices)
-    return (
-      <p role="status">
-        {failed ? "Sensor data unavailable. Retrying…" : "Loading sensors…"}
-      </p>
-    );
+  return {
+    devices: snapshot?.path === path ? snapshot.devices : undefined,
+    failed,
+  };
+}
 
-  async function connect() {
-    const device_id = prompt("Sensor ID")?.trim();
-    if (!device_id) return;
-    if (devices?.some((d) => d.device_id === device_id))
-      return alert("Sensor already registered");
-    const zone_id = prompt("Area ID")?.trim();
-    if (!zone_id) return;
-    const ip = prompt("Sensor IP address")?.trim();
-    if (!ip) return;
-    try {
-      await api("nodes", { device_id, zone_id, ip }, "POST");
-      refresh((value) => value + 1);
-    } catch (error) {
-      alert(String(error));
-    }
-  }
+export function SensorList({
+  devices,
+  manage,
+  go,
+  created,
+}: {
+  devices: SensorRecord[];
+  manage: boolean;
+  go: (url: string) => void;
+  created: (id: string, token: string) => void;
+}) {
   return (
     <Inventory
       title="Sensors"
@@ -364,7 +486,7 @@ export function SensorList({
           , {devices.length} total
         </>
       }
-      action={manage && <button onClick={connect}>+ Connect sensor</button>}
+      action={manage && <ConnectSensor created={created} />}
       columns={[
         "Status",
         "ID",
@@ -390,9 +512,7 @@ export function SensorList({
           id: d.device_id,
           filters: { Area: d.zone_id, Sources: sources },
           cells: [
-            <span className={d.online ? "ok" : ""}>
-              {d.online ? "ONLINE" : d.enabled ? "OFFLINE" : "DISABLED"}
-            </span>,
+            <span className={d.online ? "ok" : ""}>{sensorStatus(d)}</span>,
             <span title={d.ip}>{d.device_id}</span>,
             d.zone_id,
             d.incidents.length ? (

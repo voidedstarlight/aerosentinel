@@ -21,7 +21,6 @@ else
     exec bash ./install.sh "$@"
   fi
   [[ ! -e .env && ! -e compose.yaml ]] || fail "Use an empty installation directory"
-  [[ ${1:-} =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Usage: bash install-$app.sh HOST"
 fi
 
 exec 9<.

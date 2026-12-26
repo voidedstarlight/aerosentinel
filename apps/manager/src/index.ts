@@ -230,14 +230,16 @@ async function start() {
       if (req.user.role === "reviewer")
         return res.code(403).send({ error: "Maintenance access required" });
       const node = nodeSchema.parse(req.body);
+      const token = req.method === "POST" ? randomBytes(32).toString("hex") : null;
       const conflict =
         req.method === "POST"
           ? "DO NOTHING"
           : "DO UPDATE SET ip=excluded.ip, zone_id=excluded.zone_id";
       const result = await db.query(
-        `INSERT INTO nodes(device_id,zone_id,ip) VALUES ($1,$2,$3)
+        `INSERT INTO nodes(device_id,zone_id,ip,token_hash,token_expires)
+      VALUES ($1,$2,$3,$4,CASE WHEN $4::text IS NOT NULL THEN now()+interval '15 minutes' END)
       ON CONFLICT(device_id) ${conflict} RETURNING system_info`,
-        [node.device_id, node.zone_id, node.ip],
+        [node.device_id, node.zone_id, node.ip, token && digest(token)],
       );
       if (!result.rowCount)
         return res.code(409).send({ error: "Sensor already registered" });
@@ -246,7 +248,7 @@ async function start() {
         const topic = "aerosentinel/sensors/" + node.device_id + "/info";
         broker.subscribe(topic, { qos: 1 }, () => broker.unsubscribe(topic));
       }
-      return {};
+      return token ? { token: pin + "." + token } : {};
     },
   });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
@@ -287,7 +289,7 @@ async function start() {
   }
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
-      SELECT device_id, zone_id, host(ip) AS ip, enabled, system_info,
+      SELECT device_id, zone_id, host(ip) AS ip, enabled, enrolled_at, system_info,
         COALESCE(last_seen > now() - interval '90 seconds', false) AS recent,
         ARRAY(SELECT id FROM incidents i WHERE i.device_id=n.device_id
               AND status <> 'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'

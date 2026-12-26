@@ -1,7 +1,7 @@
 # Website integration checklist
 
-The incidents list, sign-in, session checks, sign-out and Staff accounts use the
-manager API. Operational changes live in React state and reset on reload.
+The incidents list, sensor inventory and enrollment, sign-in, session checks, sign-out and Staff accounts use the
+manager API. Mock operational changes live in React state and reset on reload.
 All previews are simulations. No controls command hardware.
 
 ## Map and navigation
@@ -17,8 +17,8 @@ All previews are simulations. No controls command hardware.
 - [ ] Replace thermal, loiter and FPV stills, simulated playback clock, seek bar and PNG downloads with authorized recordings, duration and export. Show missing, stale and incomplete media.
 
 ## Sensors
-- [ ] Load inventory, archived state, filters, pagination, memory and load warnings, device IDs, area names, coordinates, online status, camera versions, uptime, IP, software and related incidents.
-- [ ] Connect sensor creation and registration tokens to enrollment, expiry, rotation and revocation. Replace the fixed demo token.
+- [ ] Load archived state, coordinates and related incidents on the sensor detail page.
+- [ ] Add credential revocation controls for enrolled sensors.
 - [ ] Persist sensor and area renames, archival, restoration and deletion. Preserve linked case history.
 - [ ] Replace static CPU, memory and 1/5/10-minute load charts with time series and explicit units.
 - [ ] Replace vision and thermal preview stills with stream leases, error states and freshness checks.

@@ -1,15 +1,17 @@
 import { CampusMap, DronePin, Mini, Pin } from "./CampusMap";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { IncidentList, SensorList } from "./inventory";
+import {
+  IncidentList,
+  SensorList,
+  useSensors,
+  sensorStatus,
+  Registration,
+  uptime,
+} from "./inventory";
 import { Menu, X, LogOut, CircleAlert } from "lucide-react";
 import { api, AccountForm, Staff, type Account } from "./accounts";
-import {
-  incidents,
-  sensors,
-  type Incident,
-  type Sensor,
-} from "./mock";
+import { incidents, sensors, type Incident, type Sensor } from "./mock";
 import { Missions, Details, Status, Camera, Dot, Chart, Token } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
@@ -52,9 +54,17 @@ function Website({ user }: { user: Account }) {
     id = url.searchParams.get("id");
   const admin = user.role === "administrator",
     manage = user.role !== "reviewer";
+  const inventory = useSensors(page === "sensors" ? path : null);
+  const record = inventory.devices?.find((d) => d.device_id === id);
+  const [registration, setRegistration] = useState<string>();
+  // Device Actions owns the one-time token once the detail view mounts.
+  useEffect(() => {
+    if (record) setRegistration(undefined);
+  }, [record]);
   const sensor = devices.find((d) => d.id === id),
     item = cases.find((c) => String(c.id) === id);
   function reset() {
+    setRegistration(undefined);
     route(location.pathname + location.search);
     toggle(false);
 
@@ -136,7 +146,29 @@ function Website({ user }: { user: Account }) {
       return <IncidentList />;
     }
     if (page === "sensors") {
-      if (sensor) {
+      if (!inventory.devices)
+        return (
+          <p role="status">
+            {inventory.failed
+              ? "Sensor data unavailable. Retrying…"
+              : "Loading sensors…"}
+          </p>
+        );
+      if (!id)
+        return (
+          <SensorList
+            devices={inventory.devices}
+            manage={manage}
+            go={go}
+            created={(device, token) => {
+              go("/sensors?id=" + encodeURIComponent(device));
+              setRegistration(token);
+            }}
+          />
+        );
+      if (record || sensor) {
+        const info = record?.system_info;
+        const pending = record && !record.enrolled_at;
         const patch = (data: Partial<Sensor>) =>
           setDevices(
             devices.map((d) => (d === sensor ? { ...d, ...data } : d)),
@@ -144,18 +176,91 @@ function Website({ user }: { user: Account }) {
         return (
           <div className="columns">
             <div>
-              <h1>Sensor {sensor.name}</h1>
-              <p className="muted">
-                <Dot />
-                {sensor.archived ? "Archived" : "Online"}  |  {sensor.sources} 
-                |  Up {sensor.uptime} days
-                <br />
-                172.20.1.82  |  Software version {sensor.version}
-              </p>
-              <Chart title="CPU Usage" asset="cpu" />
-              <Chart title="Memory Usage" asset="memory" />
-              <Chart title="Load Average" asset="load" />
-              {manage && (
+              <h1>Sensor {record?.device_id ?? sensor?.name}</h1>
+              {record ? (
+                <p className="muted">
+                  {record.online && <Dot />}
+                  {sensorStatus(record)}  |  {record.zone_id}  |  {record.ip}
+                  {record.metrics && (
+                    <>  |  Up {uptime(record.metrics.host_uptime_seconds)}</>
+                  )}
+                  {info && (
+                    <>
+                      <br />
+                      Sources:{" "}
+                      {info.sources
+                        .map((source) => source.description)
+                        .join(", ") || "None"}
+                      <br />
+                      Software version {info.version}
+                      {info.cpu_count != null && (
+                        <>  |  CPUs: {info.cpu_count}</>
+                      )}
+                      {info.memory_total_bytes != null && (
+                        <>
+                            |  Memory:{" "}
+                          {(info.memory_total_bytes / 2 ** 30).toFixed(2)} GiB
+                        </>
+                      )}
+                    </>
+                  )}
+                </p>
+              ) : (
+                sensor && (
+                  <p className="muted">
+                    <Dot />
+                    {sensor.archived ? "Archived" : "Online"}  | {" "}
+                    {sensor.sources}  |  Up {sensor.uptime} days
+                    <br />
+                    172.20.1.82  |  Software version {sensor.version}
+                  </p>
+                )
+              )}
+              {pending ? (
+                manage ? (
+                  <>
+                    <h2>Register this sensor</h2>
+                    <ol>
+                      <li>
+                        Download{" "}
+                        <a href="https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-sensor.sh">
+                          install-sensor.sh
+                        </a>{" "}
+                        to an empty directory on the sensor.
+                      </li>
+                      <li>
+                        In that directory, run{" "}
+                        <code>bash install-sensor.sh</code>.
+                      </li>
+                      <li>
+                        Enter the manager address (
+                        <code>{location.hostname}</code>) when prompted.
+                      </li>
+                      <li>
+                        Copy the entire registration token from Device Actions
+                        below and paste it at the token prompt. Generate a token
+                        first if needed.
+                      </li>
+                    </ol>
+                    <Registration key={id} id={id} initial={registration} />
+                  </>
+                ) : (
+                  <p>
+                    Ask a maintenance user or administrator to register this
+                    sensor.
+                  </p>
+                )
+              ) : (
+                <>
+                  <Chart title="CPU Usage" asset="cpu" />
+                  <Chart title="Memory Usage" asset="memory" />
+                  <Chart title="Load Average" asset="load" />
+                </>
+              )}
+              {manage && record && !pending && (
+                <Registration key={id} id={id} />
+              )}
+              {manage && !record && sensor && (
                 <section>
                   <h2>Device Actions</h2>
                   {(["name", "area"] as const).map((field) => (
@@ -197,18 +302,20 @@ function Website({ user }: { user: Account }) {
                 </section>
               )}
             </div>
-            <div>
-              <h2>{sensor.area}</h2>
-              <Mini kind={sensor.id} />
-              <h2>Incidents on this sensor</h2>
-              {list(cases.filter((c) => c.sensor === id))}
-              <Camera type="Vision" />
-              <Camera type="Thermal" />
-            </div>
+            {!pending && (
+              <div>
+                <h2>{record?.zone_id ?? sensor?.area}</h2>
+                <Mini kind={id} />
+                <h2>Incidents on this sensor</h2>
+                {list(cases.filter((c) => c.sensor === id))}
+                <Camera type="Vision" />
+                <Camera type="Thermal" />
+              </div>
+            )}
           </div>
         );
       }
-      return <SensorList manage={manage} go={go} />;
+      return <p>Sensor not found.</p>;
     }
     const flight = cases.find((c) => c.id === 85)!;
     const origin = devices.find((d) => d.id === flight.sensor);
