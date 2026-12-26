@@ -23,13 +23,13 @@ for (const app of release.apps) {
     mode: "update",
     checksum: "",
   };
-  function render(template, dest) {
+  function render(template, dest, fields = values) {
     const source = fs.readFileSync("deploy/" + template + ".sh.in", "utf8");
     fs.writeFileSync(
       dest,
       source.replace(/@(\w+)@/g, (_, key) => {
-        if (!(key in values)) throw Error("Unknown field " + key);
-        return values[key];
+        if (!(key in fields)) throw Error("Unknown field " + key);
+        return fields[key];
       }),
       { mode: 0o755 },
     );
@@ -61,6 +61,8 @@ for (const app of release.apps) {
   );
   render("install", dir + "/install.sh");
   render("release", dir + "/update.sh");
+  render("compose", dir + "/start.sh", { app, command: "up -d" });
+  render("compose", dir + "/stop.sh", { app, command: "down" });
   execFileSync("tar", ["-czf", output + "/" + name, "-C", dir, "."]);
   fs.rmSync(dir, { recursive: true });
   values.checksum = createHash("sha256")

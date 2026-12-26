@@ -33,6 +33,9 @@ for app in manager sensor ground; do
   cd "$tmp/$app"
   bash "$fixtures/install-$app.sh" localhost "$token"
   test -s .env
+  compose_args='compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml'
+  (cd "$tmp" && "./$app/start.sh" && "./$app/stop.sh")
+  [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
   if [[ $app != manager ]]; then
     ./install.sh localhost "$token"
@@ -50,5 +53,6 @@ for app in manager sensor ground; do
   ./update.sh v1.2.3
   grep -q '/download/v1.2.3/' requests
   cmp .env before
+  [[ -x start.sh && -x stop.sh ]]
   if grep -q obsolete defaults.env; then exit 1; fi
 done

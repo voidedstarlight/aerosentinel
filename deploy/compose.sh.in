@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+app='@app@'
+cd "$(dirname "$0")"
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME "${app^^}_IMAGE" "${app^^}_VERSION"
+exec docker compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml @command@
