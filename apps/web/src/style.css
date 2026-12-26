@@ -399,8 +399,8 @@ td i {
 }
 video.record {
   width: 100%;
+  height: auto;
   display: block;
-  aspect-ratio: 1.375;
   border-radius: 0.7rem;
   background: var(--ink);
 }

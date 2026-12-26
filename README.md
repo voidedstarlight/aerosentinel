@@ -67,6 +67,18 @@ bash install-sensor.sh
 curl -fsS http://127.0.0.1:1832/health
 ```
 
+The Basler source samples the newest frame at up to 3 FPS for YOLO11n
+person detection. It pads each resized frame to 640×640 and runs NCNN with
+two CPU threads. Two consecutive samples with person confidence above 0.5
+trigger one `visible.person_detected` observation. Three consecutive samples
+without a person rearm the detector. The event reports the highest confidence
+and normalized boxes from the confirming frame.
+
+The sensor bundles the [Ultralytics YOLO11n weights](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt)
+([AGPL-3.0](https://github.com/ultralytics/ultralytics/blob/main/LICENSE)) in
+`apps/sensor/src/sources/yolo11n`. The export used Ultralytics 8.4.260 and
+PNNX 20260526 with `yolo export model=yolo11n.pt format=ncnn imgsz=640`.
+
 You can connect the PureThermal after installing the sensor service. Restart the
 sensor container after connecting it so the service scans the host's
 `/dev/v4l/by-id` directory at startup. If the host uses a video group ID other

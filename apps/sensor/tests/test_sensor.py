@@ -14,6 +14,7 @@ from sensor import Node, Settings, app
 from sources import Source, purethermal
 import numpy as np
 from sources.basler import Basler
+from sources.person import PersonDetector, decode
 from streaming import Publisher
 
 
@@ -39,6 +40,46 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             rule_revision="motion-v1",
             mock=True,
         )
+
+    def test_basler_model_and_boxes(self):
+        detector = PersonDetector()
+        self.assertIsNone(detector.detect(np.zeros((1200, 1920, 3), np.uint8)))
+        # Two overlapping person proposals and a high-scoring non-person.
+        output = np.array([[320, 320, 320, 200, .9, 0],
+                           [321, 320, 320, 200, .8, 0],
+                           [100, 100, 100, 100, .1, .95]]).T
+        data = decode(output, 0, 120, 640, 400)
+        self.assertEqual(data, dict(count=1, confidence=.9, bounding_boxes=[
+            dict(x=.25, y=.25, width=.5, height=.5)]))
+
+    async def test_basler_presence_episodes(self):
+        source = Basler()
+        source.status = "ready"
+        person = dict(count=1, confidence=.9, bounding_boxes=[
+            dict(x=.25, y=.25, width=.5, height=.5)])
+        events = []
+
+        def report(**kwargs):
+            events.append(self.node.raise_incident(**kwargs))
+
+        with patch("sources.basler.asyncio.sleep") as sleep, patch.object(
+            PersonDetector, "detect"
+        ) as detect:
+            frames = iter([1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+            def advance(delay):
+                source.detection_image = next(frames, None)
+                if source.detection_image is None:
+                    raise asyncio.CancelledError
+
+            sleep.side_effect = advance
+            detect.side_effect = [person, None, person, person, person,
+                                  None, None, None, person, person]
+            with self.assertRaises(asyncio.CancelledError):
+                await source.monitor(PersonDetector(), report)
+        self.assertEqual(len(events), 2)
+        schema = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt/observation.v2.schema.json"
+        validate(events[0], json.loads(schema.read_text()))
+        self.assertEqual(events[0]["type"], "visible.person_detected")
 
     def test_mqtt_contracts(self):
         self.node.sources = [Basler(), purethermal.PureThermal()]

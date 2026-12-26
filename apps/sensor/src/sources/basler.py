@@ -3,6 +3,7 @@ import logging
 import time
 
 from . import Source
+from .person import PersonDetector
 from .preview import preview_track
 
 
@@ -47,9 +48,59 @@ class Basler(Source):
                     flipped = image.Array[::-1, ::-1].copy()
                     frame = VideoFrame.from_ndarray(flipped, format="bgr24")
                     self.latest = (time.monotonic_ns(), frame)
+                    self.detection_image = flipped
                     self.status = "ready"
 
     async def run(self, raise_incident):
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(self.capture_loop())
+            tasks.create_task(self.detect_people(raise_incident))
+
+    async def detect_people(self, raise_incident):
+        while True:
+            try:
+                detector = await asyncio.to_thread(PersonDetector)
+                await self.monitor(detector, raise_incident)
+            except Exception:
+                logging.exception("Basler person detection failed, retrying in 5 seconds")
+                await asyncio.sleep(5)
+
+    async def monitor(self, detector, raise_incident):
+        previous = None
+        active = False
+        hits = misses = 0
+        next_sample = time.monotonic()
+        while True:
+            await asyncio.sleep(max(0, next_sample - time.monotonic()))
+            next_sample = time.monotonic() + 1 / 3
+            if self.status != "ready":
+                active = False
+                hits = misses = 0
+                continue
+            image = self.detection_image
+            if image is previous:
+                continue
+            previous = image
+            data = await asyncio.to_thread(detector.detect, image)
+            if data is None:
+                hits = 0
+                misses += 1
+                if misses >= 3:
+                    active = False
+                continue
+            misses = 0
+            hits += 1
+            if hits >= 2 and not active:
+                raise_incident(
+                    source_id=self.name,
+                    source_type="visible",
+                    observation_type="visible.person_detected",
+                    data=data,
+                    rule_revision="yolo11n-ncnn-v1",
+                )
+                active = True
+
+    async def capture_loop(self):
         from threading import Event
         stop = Event()
         try:
