@@ -49,6 +49,8 @@ services:
     image: ${MANAGER_IMAGE:?Load release.env}
     restart: unless-stopped
     depends_on:
+      archive-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       broker:
@@ -70,6 +72,12 @@ services:
       CERT_DIR: /certs
     volumes:
       - ./certs:/certs:ro
+      - type: volume
+        source: archive-secrets
+        target: /archive-secrets/token
+        read_only: true
+        volume:
+          subpath: token
   archive-init:
     image: ${MANAGER_IMAGE:?Load release.env}
     depends_on:

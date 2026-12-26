@@ -41,6 +41,8 @@ async function test() {
     event.asset_ids,
   );
   assert.ok(rows.every((r) => r.state === "Pending"));
+  const timeline = await db.query("SELECT type FROM incident_events WHERE incident_id=$1", [rows[0].id]);
+  assert.deepEqual(timeline.rows, [{type:"incident.raised"}]);
   console.log("Passed validation, replay, conflicting event and asset checks");
 }
 test().finally(() => db.end());

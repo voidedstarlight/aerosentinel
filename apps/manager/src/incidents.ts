@@ -1,0 +1,88 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { db } from "./store";
+import { broadcast } from "./notifications";
+
+export const incidentId = z.coerce.number().int().positive().max(2147483647);
+const params = z.object({ id: incidentId });
+
+export function incidentRoutes(app: FastifyInstance) {
+  app.get("/api/incidents/:id", async (req, res) => {
+    const { id } = params.parse(req.params);
+    const { rows } = await db.query(
+      `
+      SELECT i.id,i.status,i.priority,i.device_id,i.observation-'upload_hash' observation,
+        n.longitude,n.latitude,
+        ARRAY(SELECT json_build_object('name',asset_id,'state',state,'coverage',coverage)
+              FROM assets WHERE incident_id=i.id ORDER BY asset_id) media,
+        ARRAY(SELECT to_jsonb(e) FROM incident_events e WHERE incident_id=i.id
+              ORDER BY occurred_at DESC,id DESC) events,
+        ARRAY(SELECT to_jsonb(c) FROM incident_comments c WHERE incident_id=i.id
+              ORDER BY created_at,id) comments
+      FROM incidents i LEFT JOIN nodes n USING(device_id)
+      WHERE i.id=$1 AND i.observation->>'mock' IS DISTINCT FROM 'true'`,
+      [id],
+    );
+    return rows[0] ?? res.code(404).send({ error: "Incident not found" });
+  });
+
+  app.post("/api/incidents/:id/comments", async (req, res) => {
+    const { id } = params.parse(req.params);
+    const { content } = z
+      .object({ content: z.string().trim().min(1).max(4000) })
+      .parse(req.body);
+    const result = await db.query(
+      `INSERT INTO incident_comments(incident_id,username,content)
+      SELECT id,$2,$3 FROM incidents WHERE id=$1`,
+      [id, req.user.username, content],
+    );
+    if (!result.rowCount)
+      return res.code(404).send({ error: "Incident not found" });
+    broadcast("incidents", "Comment on incident #" + id, id);
+    return { ok: true };
+  });
+
+  app.patch("/api/incidents/:id", async (req, res) => {
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
+    const { id } = params.parse(req.params);
+    const change = z
+      .union([
+        z.strictObject({
+          priority: z.enum(["Critical", "High", "Medium", "Low"]),
+        }),
+        z
+          .strictObject({
+            status: z.enum(["Closed", "Open"]),
+            note: z.string().max(2000),
+            reason: z
+              .enum(["incident resolved", "false alarm", "duplicate"])
+              .optional(),
+          })
+          .refine((c) => c.status !== "Closed" || !!c.reason),
+      ])
+      .parse(req.body);
+    const status = "status" in change ? change.status : null;
+    const priority = "priority" in change ? change.priority : null;
+    const note =
+      "priority" in change
+        ? "Priority changed to " + priority
+        : [status === "Closed" ? change.reason : "Reopened", change.note.trim()]
+            .filter(Boolean)
+            .join(" · ");
+    const result = await db.query(
+      `WITH changed AS (
+      UPDATE incidents SET priority=coalesce($2,priority),status=coalesce($3,status)
+      WHERE id=$1 AND ($3::text IS NULL OR (status='Closed')=($3='Open'))
+      RETURNING id,status)
+      INSERT INTO revisions(incident_id,username,status,note) SELECT id,$4,status,$5 FROM changed`,
+      [id, priority, status, req.user.username, note],
+    );
+    if (!result.rowCount)
+      return res
+        .code(409)
+        .send({ error: "Incident unavailable or status changed" });
+    broadcast("incidents", "Incident #" + id + " updated", id);
+    return { ok: true };
+  });
+}

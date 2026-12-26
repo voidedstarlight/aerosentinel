@@ -33,6 +33,10 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_-]{1,64}$"
         },
+        "upload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "asset_ids": {
           "maxItems": 100,
           "type": "array",
@@ -168,6 +172,10 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_-]{1,64}$"
         },
+        "upload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "asset_ids": {
           "maxItems": 100,
           "type": "array",
@@ -294,6 +302,10 @@
           "type": "string",
           "pattern": "^[a-zA-Z0-9_-]{1,64}$"
         },
+        "upload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
         "asset_ids": {
           "maxItems": 100,
           "type": "array",
@@ -387,6 +399,10 @@
         "rule_revision": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+        },
+        "upload_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
         },
         "asset_ids": {
           "maxItems": 100,

@@ -10,6 +10,7 @@ class Basler(Source):
     description = "Basler camera"
     name = "basler"
     streamable = True
+    recording_type = "fixed_visible"
     preview_size = (960, 600)
     aspect_ratio = preview_size[0] / preview_size[1]
     status = "starting"

@@ -22,7 +22,7 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-manager.sh 192.168.1.100
 ```
 
-The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Opening a sensor starts muted live video for each online, ready camera advertised as streamable. Leaving the page stops lease renewals. Sensor charts, incident previews and drone camera previews still use [mock data](apps/web/TODO.md).
+The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Opening a sensor starts muted live video for each online, ready camera advertised as streamable. Leaving the page stops lease renewals. Incident detail pages show recorded media, activity and discussion. Reports and their downloads, along with drone camera previews, still use [mock data](apps/web/TODO.md).
 
 ### 2. Issue device enrollment credentials
 
@@ -85,6 +85,16 @@ at each mounting location.
 Once the detector is ready, the 160×120 live preview maps each frame’s coolest
 pixels to dark purple and warmest pixels to pale yellow. Colors show relative
 temperature within that frame. Detection uses the original Celsius readings.
+
+#### Incident recordings
+
+Update the manager and archive before updating sensors. The manager accepts an optional upload key hash in MQTT observations and reads only the archive API token from the shared secrets volume. Sensor traffic uses the existing trusted HTTPS endpoint on port 1833.
+
+Each installed camera provides a rendered video track. Basler uses the 960 × 600 preview and PureThermal uses the colourized image. The sensor samples up to eight frames per second independently of live viewers. The five seconds before the trigger and thirty seconds after it share compressed frames in RAM across overlapping events. Restarting the sensor interrupts unfinished windows. The recorder marks gaps over half a second as partial coverage.
+
+Finalized H.264 clips and private retry manifests live under `/data/recordings/<device>`. The sensor retries uploads after disconnects and restarts. The manager forwards clips through the archive's tus API and checks verification and playback status. The sensor removes clips after confirmation and retains failed transcodes for investigation. Monitor free disk space during outages. The manager accepts up to 64 MiB per clip.
+
+New sources inherit `recording_type = None`. To opt in, provide a video track with monotonic capture timestamps on the 90 kHz clock used by `preview_track` and set the appropriate fixed camera capture type. Any source can trigger the node's cameras.
 
 ### 4. Ground station
 
@@ -160,7 +170,7 @@ Compose loads each app’s `defaults.env`, then the shared development settings 
 
 Ctrl+C ends foreground development processes. Use `npm run dev:down` to stop the background containers. Re-run the relevant command after changing Compose or environment files. Watch synchronizes backend source edits and restarts the affected service. Dependency changes trigger image rebuilds.
 
-The `aerosentinel-dev` project merges each application's deployment Compose file with its development override. Paths resolve from `deploy/manager`. The local overlay supplies generated certificates, isolated broker credentials and named volumes. It removes physical USB and video mappings. The local publisher runs idle without a real station registration. The local broker has fixture credentials for `pi07`. To ingest its events, register the matching node and zone through the API without rotating those credentials. The operational frontend remains simulated.
+The `aerosentinel-dev` project merges each application's deployment Compose file with its development override. Paths resolve from `deploy/manager`. The local overlay supplies generated certificates, isolated broker credentials and named volumes. It removes physical USB and video mappings. The local publisher runs idle without a real station registration. The local broker has fixture credentials for `pi07`. To ingest its events, register the matching node and zone through the API without rotating those credentials. The local sensor needs camera hardware or test inputs to produce recordings.
 
 ### Build and verify
 

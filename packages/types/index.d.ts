@@ -19,6 +19,7 @@ export type Observation = {
   mock: boolean;
   rule_revision: string;
   event_id: string;
+  upload_hash?: string;
   asset_ids: string[];
 } & (
   | {

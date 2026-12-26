@@ -31,6 +31,7 @@ const observation = z.strictObject({
   observed_at: z.iso.datetime({ offset: true }),
   source_id: identifier,
   rule_revision: identifier,
+  upload_hash: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   asset_ids: z.array(identifier).max(100),
   mock: z.boolean(),
 });
@@ -250,6 +251,9 @@ export async function ingest(topic: string, payload: Buffer) {
       INSERT INTO incidents(device_id,event_id,observation)
       SELECT device_id,$2,$3 FROM nodes WHERE device_id=$1 AND zone_id=$4 AND enabled
       ON CONFLICT DO NOTHING RETURNING id
+    ), raised AS (
+      INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
+      SELECT id,'incident.raised',($3::jsonb->>'observed_at')::timestamptz,$1,'raised' FROM added
     ), refs AS (
       INSERT INTO assets(incident_id,asset_id)
       SELECT id,unnest($5::text[]) FROM added ON CONFLICT DO NOTHING

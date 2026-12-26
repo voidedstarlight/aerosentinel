@@ -183,7 +183,7 @@ type IncidentRecord = {
   artifacts: number;
 };
 
-function incidentTitle(type: string) {
+export function incidentTitle(type: string) {
   return ({
     "thermal.temperature_anomaly": "Temperature anomaly",
     "visible.person_detected": "Person detected",
@@ -192,8 +192,8 @@ function incidentTitle(type: string) {
   } as Record<string, string>)[type] ?? type;
 }
 
-function useRecords<T>(resource: "incidents" | "sensors", path: string | null, revision = 0) {
-  const [snapshot, setSnapshot] = useState<{ path: string; records: T[] }>();
+export function useRecords<T>(resource: "incidents" | "sensors", path: string | null, revision = 0) {
+  const [snapshot, setSnapshot] = useState<{ path: string; records: T }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!path) return;
@@ -241,7 +241,7 @@ function useRecords<T>(resource: "incidents" | "sensors", path: string | null, r
 
 export function IncidentList({ device, go }: { device?: string; go: (url: string) => void }) {
   const path = device ? "incidents?device=" + encodeURIComponent(device) : "incidents";
-  const { records: cases, failed } = useRecords<IncidentRecord>("incidents", path);
+  const { records: cases, failed } = useRecords<IncidentRecord[]>("incidents", path);
   if (!cases)
     return (
       <p role="status">
@@ -624,7 +624,7 @@ export function Registration({
 
 export function useSensors(path: string | null) {
   const [revision, reload] = useState(0);
-  const { records: devices, failed } = useRecords<SensorRecord>("sensors", path, revision);
+  const { records: devices, failed } = useRecords<SensorRecord[]>("sensors", path, revision);
   return { refresh: () => reload((n) => n + 1), devices, failed };
 }
 

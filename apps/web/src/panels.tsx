@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { Mini } from "./CampusMap";
-import { ArrowLeft, Download, Target, Pause } from "lucide-react";
-import { report, type Incident } from "./mock";
+import { api } from "./accounts";
+import { useRecords, incidentTitle } from "./inventory";
+import { useState } from "react";
+import { SensorLocation } from "./CampusMap";
+import { ArrowLeft, Target } from "lucide-react";
+import { report } from "./mock";
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
 }
@@ -58,75 +60,111 @@ export function Camera({ type }: { type: string }) {
     </>
   );
 }
-export function Recording({ title, asset }: { title: string; asset: string }) {
-  const [playing, set] = useState(false),
-    [time, seek] = useState(0);
-  useEffect(() => {
-    if (!playing) return;
-    if (time >= 10) {
-      set(false);
-      return;
-    }
-    const t = setTimeout(() => seek(time + 1), 1000);
-    return () => clearTimeout(t);
-  }, [playing, time]);
-  const file = "/assets/" + asset + ".png";
-  return (
-    <>
-      <h2>
-        {title} recording 
-        <a href={file} download aria-label="Download still">
-          <Download />
-        </a>
-      </h2>
-      <div
-        className={"record " + asset}
-        style={{ backgroundImage: "url(" + file + ")" }}
-      >
-        <button
-          aria-label={playing ? "Pause" : "Play mock recording"}
-          className="plain"
-          onClick={() => {
-            if (time === 10) seek(0);
-            set(!playing);
-          }}
-        >
-          {playing ? <Pause /> : <img src="/assets/play.svg" alt="" />}
-        </button>
-        <input
-          aria-label="Playback time"
-          type="range"
-          min={0}
-          max={10}
-          value={time}
-          onChange={(e) => seek(+e.target.value)}
-        />
-        0:{String(10 - time).padStart(2, "0")}
-      </div>
-    </>
-  );
+
+type Detail = {
+  id: number;
+  status: string;
+  priority: string | null;
+  device_id: string | null;
+  longitude: number | null;
+  latitude: number | null;
+  observation: {
+    source_id: string;
+    zone_id: string;
+    type: string;
+    rule_revision: string;
+    data: Record<string, unknown>;
+  };
+  events: {
+    id: string;
+    type: string;
+    source: string;
+    occurred_at: string;
+    metadata: { note?: string; status?: string };
+  }[];
+  comments: {
+    id: string;
+    username: string;
+    content: string;
+    created_at: string;
+  }[];
+  media: { name: string; state: string; coverage: string | null }[];
+};
+function measurement(key: string, value: unknown) {
+  const label = key.replace(/_(c|dbfs|ms|db|ratio)$/, "").replaceAll("_", " ");
+  if (key.endsWith("_ratio") || key === "confidence")
+    return label + " " + (Number(value) * 100).toFixed(1) + "%";
+  const units: Record<string, string> = {
+    c: "°C",
+    ms: "ms",
+    dbfs: "dBFS",
+    db: "dB",
+  };
+  return [label, String(value), units[key.split("_").pop()!]]
+    .filter(Boolean)
+    .join(" ");
 }
+const labels: Record<string, string> = {
+  "incident.raised": "Incident triggered",
+  "recording.processing": "Recording uploaded",
+  "recording.ready": "Recording available",
+  "recording.failed": "Recording failed",
+};
 export function Details({
+  id,
   back,
-  item: c,
   username,
   manage,
-  update,
-  location,
+  go,
 }: {
+  id: number;
   back: () => void;
-  item: Incident;
   username: string;
   manage: boolean;
-  update: (patch: Partial<Incident>) => void;
-  location: React.ReactNode;
+  go: (url: string) => void;
 }) {
+  const path = "incidents/" + id;
+  const [revision, refresh] = useState(0);
+  const { records: c, failed } = useRecords<Detail>(
+    "incidents",
+    path,
+    revision,
+  );
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(body: object, comment = false) {
+    setBusy(true);
+    setError("");
+    try {
+      await api(
+        path + (comment ? "/comments" : ""),
+        body,
+        comment ? "POST" : "PATCH",
+      );
+      refresh((n) => n + 1);
+      if (comment) write("");
+      else if ("status" in body) change("");
+    } catch (e) {
+      refresh((n) => n + 1);
+      setError(e instanceof Error ? e.message : "Update failed");
+    } finally {
+      setBusy(false);
+    }
+  }
   const [more, expand] = useState(false),
     [full, read] = useState(false),
     [text, write] = useState(""),
     [note, change] = useState(""),
     [reason, choose] = useState("incident resolved");
-  const action = c.open ? "Close incident" : "Reopen incident";
+  if (!c)
+    return (
+      <p role="status">
+        {failed ? "Incident unavailable. Retrying…" : "Loading incident…"}
+      </p>
+    );
+  const open = c.status !== "Closed";
+  const observation = c.observation;
+  const action = open ? "Close incident" : "Reopen incident";
   const body =
     report +
     "\n\nFusce eget metus aliquet, suscipit enim at, condimentum nulla. Nulla facilisi. Vivamus eu ex interdum, imperdiet quam tincidunt, iaculis ex.";
@@ -142,39 +180,56 @@ export function Details({
             <ArrowLeft />
           </button>
           <span>#{c.id}</span>
-          {c.title}
+          {incidentTitle(observation.type)}
         </h1>
         <p className="muted">
-          <Status open={c.open} />  | {" "}
+          <b className={open ? "" : "closed"}>{c.status.toUpperCase()}</b>  | {" "}
           <select
             aria-label="Priority"
             className="priority"
-            value={c.priority}
-            onChange={(e) => update({ priority: e.target.value })}
+            disabled={!manage || busy}
+            value={c.priority ?? ""}
+            onChange={(e) => save({ priority: e.target.value })}
           >
+            <option value="" disabled>
+              Unassigned
+            </option>
             {["Critical", "High", "Medium", "Low"].map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>
-            |  {c.source}
+            |  {observation.source_id} · {observation.rule_revision}
+        </p>
+        {failed && <p role="alert">Refresh failed. Showing last known data.</p>}
+        {error && <p role="alert">{error}</p>}
+        <p>
+          {Object.entries(observation.data)
+            .filter(([, v]) => typeof v === "number")
+            .map(([k, v]) => measurement(k, v))
+            .join(" · ")}
         </p>
         <section>
-          {c.activity.map((a, i) => (
-            <p key={i}>{a}</p>
+          {(more || c.events.length <= 3
+            ? c.events
+            : [...c.events.slice(0, 2), c.events[c.events.length - 1]]
+          ).map((a) => (
+            <div className="event" key={a.id}>
+              <Target />
+              {[
+                labels[a.type] ?? a.metadata.status ?? a.type,
+                a.source,
+                a.metadata.note,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              <span>{new Date(a.occurred_at).toLocaleString()}</span>
+            </div>
           ))}
-          <div className="event">
-            <img className="icon" src="/assets/document.svg" alt="" />
-            Report generated, waiting for staff review
-            <span>2026/12/01 19:35</span>
-          </div>
-          {more && <p>Thermal evidence received · 2026/12/01 19:34</p>}
-          <button className="line" onClick={() => expand(!more)}>
-            Show {more ? "less" : "more"} activity
-          </button>
-          <div className="event">
-            <Target />
-            Incident triggered<span>{c.date}</span>
-          </div>
+          {c.events.length > 3 && (
+            <button className="line" onClick={() => expand(!more)}>
+              Show {more ? "less" : "more"} activity
+            </button>
+          )}
         </section>
         <section>
           <a
@@ -190,51 +245,46 @@ export function Details({
           </button>
         </section>
         <h3>Discussion</h3>
-        {c.comments.map((a, i) => (
-          <section className="comment" key={i}>
+        {c.comments.map((a) => (
+          <section className="comment" key={a.id}>
             <i>
-              {a.name
+              {a.username
                 .split(" ")
                 .map((w) => w[0])
                 .join("")
                 .slice(0, 2)}
             </i>
-            {a.name}
-            <small>{a.date}</small>
-            <p>{a.text}</p>
+            {a.username}
+            <small>{new Date(a.created_at).toLocaleString()}</small>
+            <p>{a.content}</p>
           </section>
         ))}
         <form
           className="inline"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim()) {
-              update({
-                comments: [
-                  ...c.comments,
-                  { name: username, text, date: new Date().toLocaleString() },
-                ],
-              });
-              write("");
-            }
+            if (text.trim() && !busy) void save({ content: text }, true);
           }}
         >
           <input
             placeholder={"Write a comment as " + username + "…"}
+            disabled={busy}
+            maxLength={4000}
             value={text}
             onChange={(e) => write(e.target.value)}
           />
-          <button>Comment</button>
+          <button disabled={busy}>Comment</button>
         </form>
         {manage && (
           <section>
             <h3>{action}</h3>
             <textarea
               placeholder="Comments (optional)"
+              maxLength={2000}
               value={note}
               onChange={(e) => change(e.target.value)}
             />
-            {c.open && (
+            {open && (
               <p>
                 Closing reason 
                 <select value={reason} onChange={(e) => choose(e.target.value)}>
@@ -245,28 +295,14 @@ export function Details({
               </p>
             )}
             <button
-              onClick={() => {
-                update({
-                  open: !c.open,
-                  stage: !c.open
-                    ? "Report pending review"
-                    : reason === "incident resolved"
-                      ? "Closed as resolved"
-                      : reason === "false alarm"
-                        ? "Closed as false positive"
-                        : "Closed as duplicate",
-                  activity: [
-                    username +
-                      (c.open
-                        ? " closed this incident · " + reason
-                        : " reopened this incident") +
-                      " " +
-                      note,
-                    ...c.activity,
-                  ],
-                });
-                change("");
-              }}
+              disabled={busy}
+              onClick={() =>
+                save({
+                  status: open ? "Closed" : "Open",
+                  reason: open ? reason : undefined,
+                  note,
+                })
+              }
             >
               {action}
             </button>
@@ -274,11 +310,45 @@ export function Details({
         )}
       </div>
       <div>
-        <h2>{location}</h2>
-        <Mini kind={c.sensor} />
-        <Recording title="Sensor" asset="thermal" />
-        <Recording title="Drone loiter" asset="loiter" />
-        <Recording title="Drone FPV" asset="fpv" />
+        <h2>
+          {c.device_id ? (
+            <button
+              className="plain"
+              onClick={() =>
+                go("/sensors?id=" + encodeURIComponent(c.device_id!))
+              }
+            >
+              {c.device_id}
+            </button>
+          ) : (
+            "Deleted sensor"
+          )}
+        </h2>
+        {c.longitude != null && c.latitude != null ? (
+          <SensorLocation
+            zone={observation.zone_id}
+            point={[c.longitude, c.latitude]}
+          />
+        ) : (
+          <p>{observation.zone_id}</p>
+        )}
+        {!c.media.length && <p>No recordings attached.</p>}
+        {c.media.map((m) => (
+          <section key={m.name}>
+            <h2>{m.name}</h2>
+            {m.coverage === "partial" && <p>Partial recording</p>}
+            {m.state === "Ready" ? (
+              <video
+                controls
+                preload="metadata"
+                className="record"
+                src={"/api/" + path + "/media/" + encodeURIComponent(m.name)}
+              />
+            ) : (
+              <p role="status">{m.state}</p>
+            )}
+          </section>
+        ))}
       </div>
     </div>
   );

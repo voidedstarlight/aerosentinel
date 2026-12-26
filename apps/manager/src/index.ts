@@ -1,3 +1,5 @@
+import { recordingRoutes } from "./recordings";
+import { incidentRoutes } from "./incidents";
 import { broadcast as notify, revoke, watch } from "./notifications";
 import { readFileSync } from "node:fs";
 import { deviceAccess } from "./devices";
@@ -106,6 +108,7 @@ async function start() {
     if (
       [
         "/api/login",
+        "/api/recordings",
         "/api/enroll",
         "/api/ground-enroll",
         "/api/ground/socket",
@@ -304,7 +307,7 @@ async function start() {
       "SELECT device_id,zone_id,sources,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
     );
     const cases =
-      await db.query(`SELECT i.id, i.event_id, i.observation, i.status, i.received_at,
+      await db.query(`SELECT i.id, i.event_id, i.observation-'upload_hash' AS observation, i.status, i.received_at,
       COALESCE(i.device_id, 'Deleted sensor') AS device_id,
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
       (SELECT json_agg(r ORDER BY r.id DESC) FROM revisions r WHERE incident_id=i.id) history
@@ -505,6 +508,8 @@ async function start() {
     return {};
   });
   mediaAccess(app, broker);
+  incidentRoutes(app);
+  recordingRoutes(app);
   groundAccess(app, pin, groundPath);
   await app.listen({ host: "0.0.0.0", port: 1831 });
 }

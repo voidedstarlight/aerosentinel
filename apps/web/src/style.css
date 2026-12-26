@@ -397,25 +397,15 @@ td i {
   background: linear-gradient(to right, var(--green) 82%, transparent 82%);
   font-size: 1.16rem;
 }
-.record {
-  aspect-ratio: 1.375;
-  background: center/134% 103.58%;
-  display: flex;
-  gap: 0.6rem;
-  align-items: end;
-  padding: 1rem;
-  color: white;
-  font-size: 0.72rem;
-}
-
-.record img {
-  width: 1.2rem;
+video.record {
+  width: 100%;
   display: block;
+  aspect-ratio: 1.375;
+  border-radius: 0.7rem;
+  background: var(--ink);
 }
-.record input {
-  padding: 0;
-  accent-color: white;
-  cursor: pointer;
+.comment p, .event {
+  overflow-wrap: anywhere;
 }
 h2 svg {
   color: var(--ink);
@@ -524,20 +514,11 @@ dialog .plain {
   }
 }
 .title span,
-.inline button,
-.record {
+.inline button {
   white-space: nowrap;
 }
-.inline input,
-.record input {
+.inline input {
   min-width: 0;
-}
-.record {
-  background-position: 47% 40%;
-}
-
-.record.fpv {
-  background-size: 100% 100%;
 }
 .marker.west span {
   left: auto;

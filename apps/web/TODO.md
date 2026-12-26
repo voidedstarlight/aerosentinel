@@ -1,37 +1,61 @@
-# Website integration checklist
+# Website implementation plan
 
-The incidents list, sensor inventory and enrollment, sign-in, session checks, sign-out and Staff accounts use the
-manager API. Mock operational changes live in React state and reset on reload.
-Opening an enrolled sensor starts live playback for its ready, streamable sources. Drone and incident previews remain simulations.
+Work in order within each priority. Start by removing fabricated operational data.
+When a data source is missing, show an explicit unavailable state and disable
+actions that cannot persist. Enforce permissions in the manager on every new
+action and download. Test denied requests as well as successful ones.
 
-## Map and navigation
-- [ ] Replace the exported campus image with a georeferenced map, configurable bounds, attribution, zoom and pan.
-- [ ] Position registered sensors from surveyed coordinates. Subscribe marker colors, counts, hover cards and links to device and incident changes.
-- [ ] Add reconnect, stale data, loading and failure states across operational pages. Recheck permissions on every future server action.
+## P0 — Make real records safe to open
 
-## Incidents
-- [ ] Add priorities and sensor links when persisted details are available.
-- [ ] Connect priority changes, close reasons, comments on closure and reopening to role-checked, audited revisions.
-- [ ] Load the trigger source, location, full activity history, discussion, authors and timestamps. Persist posted comments.
-- [ ] Replace placeholder report prose, expansion and text download with versioned reports and authorized downloads.
-- [ ] Replace thermal, loiter and FPV stills, simulated playback clock, seek bar and PNG downloads with authorized recordings, duration and export. Show missing, stale and incomplete media.
+- [ ] **Incident lists.** Show persisted priorities and link existing sensors.
+  Keep deleted sensors as plain text.
+- [ ] **Sensor details.** Remove the sample sensor fallback and its local
+  controls and incident rows. Use the manager inventory exclusively.
+  Distinguish a missing device from a failed inventory refresh.
+- [ ] **Remaining previews.** Remove fabricated
+  station tokens, flight data, drone pins and override prompts from operational
+  views until each replacement below is available.
 
-## Sensors
-- [ ] Load archived state and coordinates on the sensor detail page.
-- [ ] Add credential revocation controls for enrolled sensors.
-- [ ] Persist sensor archival and restoration.
-- [ ] Replace static CPU, memory and 1/5/10-minute load charts with time series and explicit units.
-- [x] Automatically request and renew a stream lease per ready, streamable source on the sensor page.
-- [ ] Detect stale video frames independently of lease status.
+Verify with a real ID that overlaps a fixture, an older incident, an unknown ID
+and a deleted sensor. Reload after edits and confirm a second session sees them.
 
-## Drone and ground station
-- [ ] Derive registration, standby and mission views from station and aircraft state. Remove the preview toggle.
-- [ ] Connect station registration, token display and deletion to authorized provisioning and revocation.
-- [ ] Load station and companion connectivity, network, versions and warnings, GPS, battery percentage and current draw.
-- [ ] Load current mission takeoff and elapsed time, recent and full flight history, landing times, durations and linked incidents.
-- [ ] Replace FPV and loiter stills with authorized live feeds. Detect feed loss and stale frames independently of the operator link.
-- [ ] Replace the static override prompt and loiter recording notice with verified controller availability, operator authorization and recording state. The preview has no flight controls.
+## P1 — Replace the remaining simulations
+
+- [ ] **Ground station.** Use authorized station state and the manager's
+  provisioning and revocation routes. Show the issued token once. Distinguish
+  revoked access from deletion and verify state after reload.
+- [ ] **Aircraft and missions.** Expose station and companion connectivity,
+  network, versions, warnings, GPS, battery percentage and current draw.
+  Derive registration, standby and active mission views from server state.
+  Replace the preview toggle and fixed incident #85 with the actual mission,
+  linked incident, takeoff time and elapsed time. Use fresh GPS for map pins.
+- [ ] **Flight history.** Persist takeoff, landing and incident references.
+  Derive durations and serve recent and full history from the same records.
+- [ ] **Live video.** Add frame freshness detection to `SensorCameras.tsx`
+  and reuse it for authorized FPV and loiter feeds. Test frozen frames with
+  a valid lease and a healthy operator link. Show override availability only
+  with verified controller state and operator permission. Show recording
+  notices from actual recorder state.
+- [ ] **Incident recordings.** Add drone loiter and FPV playback and
+  authorized recording exports. Use media duration and seeking.
+  Distinguish missing, stale and incomplete recordings. Test expired access.
+- [ ] **Reports.** Store versioned reports linked to incidents. Expand and
+  download the same authorized revision. Show when no report exists.
+- [ ] Remove unused fixtures and preview assets after migrating consumers.
+  Verify production routes no longer import `src/mock.ts`.
+
+## P2 — Finish sensor management and operational feedback
+
+- [ ] Persist archive and restore actions. Show archived state in inventory
+  and details and verify that it survives reload.
+- [ ] Add explicit credential revocation for enrolled sensors without deleting
+  their records. Verify the old credential stops working and re-enrollment works.
+- [ ] Configure campus bounds and default viewport in `CampusMap.tsx` for
+  deployments with no mapped sensors. Preserve automatic fitting for real pins.
+- [ ] Extend existing socket reconnect, polling and list feedback to uncovered
+  views, especially the map and sensor details. Show loading, last successful
+  refresh, stale data and failures. Test disconnect and recovery without reload.
 
 ## Design follow-up
-- [x] Compare both incident lists, sensor inventory and the active mission to the [design copy](https://www.figma.com/design/lSEE8ovcHNe1iO9W2nRiMR/Aerosentinel-Design-Copy). The demo derives counts and pagination from actual rows and uses AC4 for #85 across screens.
-- [ ] Review sign-in and account forms when dedicated frames are available.
+
+- [ ] Review sign-in and account forms when dedicated design frames are available.

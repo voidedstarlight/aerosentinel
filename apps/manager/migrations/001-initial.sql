@@ -56,3 +56,43 @@ END $$;
 ALTER TABLE nodes
   ADD COLUMN IF NOT EXISTS longitude double precision CHECK (longitude BETWEEN -180 AND 180),
   ADD COLUMN IF NOT EXISTS latitude double precision CHECK (latitude BETWEEN -90 AND 90);
+
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS priority text;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS coverage text;
+CREATE TABLE IF NOT EXISTS incident_events (
+  id bigserial PRIMARY KEY,
+  incident_id integer NOT NULL REFERENCES incidents,
+  type text NOT NULL,
+  occurred_at timestamptz NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  source text NOT NULL,
+  metadata jsonb NOT NULL DEFAULT '{}',
+  deduplication_key text NOT NULL,
+  UNIQUE (incident_id,deduplication_key)
+);
+CREATE INDEX IF NOT EXISTS incident_timeline ON incident_events(incident_id,occurred_at,id);
+CREATE TABLE IF NOT EXISTS incident_comments (
+  id bigserial PRIMARY KEY,
+  incident_id integer NOT NULL REFERENCES incidents,
+  username text NOT NULL REFERENCES users,
+  content text NOT NULL CHECK (length(trim(content)) BETWEEN 1 AND 4000),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS incident_discussion ON incident_comments(incident_id,created_at,id);
+
+INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
+SELECT id,'incident.raised',coalesce((observation->>'observed_at')::timestamptz,received_at),coalesce(device_id,'Deleted sensor'),'raised'
+FROM incidents ON CONFLICT DO NOTHING;
+INSERT INTO incident_events(incident_id,type,occurred_at,source,metadata,deduplication_key)
+SELECT incident_id,'incident.updated',updated_at,username,jsonb_build_object('status',status,'note',note),'revision-'||id
+FROM revisions ON CONFLICT DO NOTHING;
+
+CREATE OR REPLACE FUNCTION record_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO incident_events(incident_id,type,occurred_at,source,metadata,deduplication_key)
+  VALUES(NEW.incident_id,'incident.updated',NEW.updated_at,NEW.username,
+         jsonb_build_object('status',NEW.status,'note',NEW.note),'revision-'||NEW.id);
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER revision_event AFTER INSERT ON revisions
+FOR EACH ROW EXECUTE FUNCTION record_revision();

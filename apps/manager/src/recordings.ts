@@ -1,0 +1,264 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Readable } from "node:stream";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { db, deviceId, identifier } from "./store";
+import { incidentId } from "./incidents";
+import { broadcast } from "./notifications";
+
+const hash = (value: string | Buffer) =>
+  createHash("sha256").update(value).digest("hex");
+const query = z.object({
+  event: z.uuid(),
+  device: deviceId,
+  source: identifier,
+  kind: z.enum(["fixed_visible", "fixed_thermal"]),
+  coverage: z.enum(["complete", "partial", "failed"]),
+  start: z.iso.datetime({ offset: true }).optional(),
+  end: z.iso.datetime({ offset: true }).optional(),
+});
+
+async function archive(path: string, init: RequestInit = {}) {
+  const token =
+    process.env.ARCHIVE_TOKEN ||
+    readFileSync("/archive-secrets/token", "utf8").trim();
+  const result = await fetch(
+    (process.env.ARCHIVE_URL || "http://archive:1834") + "/archive/" + path,
+    {
+      signal: AbortSignal.timeout(60000),
+      ...init,
+      headers: { ...init.headers, Authorization: "Bearer " + token },
+    },
+  );
+  if (!result.ok) throw Error("Archive returned " + result.status);
+  return result;
+}
+
+// Recover the original tus resource after an interrupted request or a lost response.
+async function upload(id: string, bytes: Buffer, checksum: string) {
+  const capture = await (await archive("captures/" + id)).json();
+  const original = capture.files.find(
+    (f: any) => f.role === "original" && f.state !== "mismatch",
+  );
+  const headers = { "Tus-Resumable": "1.0.0" };
+  let resource: string;
+  let offset = 0;
+  if (original) {
+    if (original.sha256 !== checksum) throw Error("Conflicting original");
+    resource = "uploads/" + original.id;
+    const head = await archive(resource, { method: "HEAD", headers });
+    offset = Number(head.headers.get("upload-offset"));
+  } else {
+    const metadata = Object.entries({
+      captureId: id,
+      sha256: checksum,
+      contentType: "video/mp4",
+    })
+      .map(([k, v]) => k + " " + Buffer.from(v).toString("base64"))
+      .join(",");
+    const created = await archive("uploads", {
+      method: "POST",
+      headers: {
+        ...headers,
+        "Upload-Length": String(bytes.length),
+        "Upload-Metadata": metadata,
+      },
+    });
+    resource =
+      "uploads/" +
+      z.uuid().parse(created.headers.get("location")?.split("/").pop());
+  }
+  if (offset < bytes.length)
+    await archive(resource, {
+      method: "PATCH",
+      headers: {
+        ...headers,
+        "Content-Type": "application/offset+octet-stream",
+        "Upload-Offset": String(offset),
+      },
+      body: new Uint8Array(bytes.subarray(offset)),
+    });
+}
+
+async function transition(
+  id: number,
+  name: string,
+  state: string,
+  ref?: string,
+  checksum?: string,
+  coverage?: string,
+) {
+  const result = await db.query(
+    `WITH changed AS (
+    UPDATE assets SET state=$3,storage_ref=coalesce($4,storage_ref),
+      checksum=coalesce($5,checksum),coverage=coalesce($6,coverage)
+    WHERE incident_id=$1 AND asset_id=$2 AND state<>$3 AND state IN ('Pending','Processing')
+    RETURNING incident_id,asset_id)
+    INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
+    SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3 FROM changed
+    ON CONFLICT DO NOTHING`,
+    [id, name, state, ref, checksum, coverage],
+  );
+  if (result.rowCount)
+    broadcast(
+      "incidents",
+      "Recording " + state.toLowerCase() + " for #" + id,
+      id,
+    );
+}
+
+export function recordingRoutes(app: FastifyInstance) {
+  app.addContentTypeParser(
+    "application/octet-stream",
+    { parseAs: "buffer", bodyLimit: 64 * 1024 ** 2 },
+    (_req, data, done) => done(null, data),
+  );
+  app.post(
+    "/api/recordings",
+    {
+      bodyLimit: 64 * 1024 ** 2,
+      onRequest: async (req, res) => {
+        const q = query.parse(req.query);
+        const key = /^Bearer ([a-f0-9]{64})$/.exec(
+          req.headers.authorization ?? "",
+        )?.[1];
+        if (
+          !key ||
+          !(
+            await db.query(
+              `SELECT 1 FROM incidents i JOIN nodes n USING(device_id)
+        JOIN assets a ON a.incident_id=i.id WHERE n.enabled AND i.device_id=$1 AND i.event_id=$2
+        AND a.asset_id=$3 AND i.observation->>'upload_hash'=$4`,
+              [q.device, q.event, q.source, hash(key)],
+            )
+          ).rowCount
+        )
+          return res.code(403).send({ error: "Recording not authorized" });
+      },
+    },
+    async (req, res) => {
+      const q = query.parse(req.query);
+      const {
+        rows: [item],
+      } = await db.query(
+        `SELECT i.id,i.observation->>'observed_at' triggered,state
+      FROM incidents i JOIN assets a ON a.incident_id=i.id
+      WHERE i.device_id=$1 AND event_id=$2 AND asset_id=$3`,
+        [q.device, q.event, q.source],
+      );
+      if (!item) return res.code(404).send();
+      if (item.state !== "Pending") return { state: item.state };
+      if (q.coverage === "failed") {
+        await transition(item.id, q.source, "Failed");
+        return { state: "Failed" };
+      }
+      const bytes = req.body;
+      // Empty requests check for a previous upload before resending a clip.
+      if (Buffer.isBuffer(bytes) && !bytes.length) return { state: "Pending" };
+      if (!Buffer.isBuffer(bytes) || !q.start || !q.end)
+        return res.code(400).send();
+      const checksum = hash(bytes);
+      const { id } = await (
+        await archive("captures", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestId: q.event,
+            incidentId: item.id,
+            triggeredAt: item.triggered,
+            requestedMs: 35000,
+            sourceId: hash(q.device + "/" + q.source),
+            deviceId: hash(q.device),
+            channel: q.source,
+            type: q.kind,
+            startedAt: q.start,
+            endedAt: q.end,
+            coverage: q.coverage,
+            metadata: { device: q.device },
+          }),
+        })
+      ).json();
+      await upload(id, bytes, checksum);
+      await transition(
+        item.id,
+        q.source,
+        "Processing",
+        id,
+        checksum,
+        q.coverage,
+      );
+      return { state: "Processing" };
+    },
+  );
+
+  let busy = false;
+  const timer = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const { rows } = await db.query(
+        "SELECT * FROM assets WHERE state='Processing'",
+      );
+      for (const a of rows) {
+        try {
+          const capture = await (
+            await archive("captures/" + a.storage_ref)
+          ).json();
+          const state = capture.files
+            .reverse()
+            .find(
+              (f: any) => f.role === "original" && f.sha256 === a.checksum,
+            )?.state;
+          if (state === "mismatch") {
+            // The sensor keeps its copy until verification succeeds.
+            await db.query(
+              "UPDATE assets SET state='Pending' WHERE incident_id=$1 AND asset_id=$2 AND state='Processing'",
+              [a.incident_id, a.asset_id],
+            );
+          } else if (["ready", "failed"].includes(state))
+            await transition(
+              a.incident_id,
+              a.asset_id,
+              state === "ready" ? "Ready" : "Failed",
+            );
+        } catch (error) {
+          app.log.error(error);
+        }
+      }
+    } catch (error) {
+      app.log.error(error);
+    } finally {
+      busy = false;
+    }
+  }, 3000);
+  app.addHook("onClose", async () => clearInterval(timer));
+  app.get("/api/incidents/:id/media/:name", async (req, res) => {
+    const { id, name } = z
+      .object({ id: incidentId, name: identifier })
+      .parse(req.params);
+    const { rows } = await db.query(
+      "SELECT storage_ref FROM assets WHERE incident_id=$1 AND asset_id=$2 AND state='Ready'",
+      [id, name],
+    );
+    if (!rows.length) return res.code(404).send();
+    const response = await archive(
+      "captures/" + rows[0].storage_ref + "/playback",
+      {
+        headers: req.headers.range ? { Range: req.headers.range } : {},
+      },
+    );
+    for (const key of [
+      "content-range",
+      "accept-ranges",
+      "content-length",
+      "content-type",
+    ]) {
+      const value = response.headers.get(key);
+      if (value) res.header(key, value);
+    }
+    return res
+      .code(response.status)
+      .send(Readable.fromWeb(response.body! as any));
+  });
+}

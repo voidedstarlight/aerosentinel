@@ -18,6 +18,7 @@ import psutil
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from recording import Recordings
 from sources import installed_sources
 from streaming import Lease, Publisher
 
@@ -59,6 +60,7 @@ class Node:
         self.run_id = str(uuid4())
         self.started_at = timestamp()
         self.sources = []
+        self.recordings = None
         self.publishers = {}
         self.connected = False
         self.topic = f"aerosentinel/sensors/{config.device}"
@@ -83,6 +85,8 @@ class Node:
             "asset_ids": list(asset_ids),
             "mock": mock,
         }
+        if self.recordings:
+            self.recordings.trigger(event)
         with self.db:
             self.db.execute("INSERT INTO pending(device,id,payload) VALUES(?,?,?)",
                             (self.config.device, event["event_id"], json.dumps(event)))
@@ -211,9 +215,12 @@ async def lifespan(app):
         sources = list(installed_sources())
         node = app.state.node = Node(config, db)
         node.sources = sources
+        node.recordings = Recordings(config, sources)
         node.snapshot = node.info()
         async with asyncio.TaskGroup() as tasks:
             workers = [tasks.create_task(node.connect(tls))]
+            workers.append(tasks.create_task(node.recordings.upload(tls)))
+            workers.extend(tasks.create_task(c.run()) for c in node.recordings.cameras)
             for source in sources:
                 report = partial(node.raise_incident, mock=source.mock)
                 workers.append(tasks.create_task(source.run(report), name=source.name))
@@ -224,6 +231,8 @@ async def lifespan(app):
             try:
                 yield
             finally:
+                for job in node.recordings.jobs:
+                    job.cancel()
                 for worker in workers:
                     worker.cancel()
 

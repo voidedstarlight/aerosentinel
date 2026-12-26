@@ -84,8 +84,7 @@ function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
   const [devices, setDevices] = useState(sensors);
-  const [edits, setEdits] = useState<Record<number, Partial<Incident>>>({});
-  const cases = incidents.map((c) => ({ ...c, ...edits[c.id] }));
+  const cases = incidents;
   const [station, register] = useState(true);
   const [mission, previewMission] = useState(false);
 
@@ -163,28 +162,8 @@ function Website({ user }: { user: Account }) {
     if (page === "incidents") {
       const incidentId = Number(id);
       if (Number.isSafeInteger(incidentId) && incidentId > 0 && String(incidentId) === id) {
-        const item = cases.find((c) => c.id === incidentId) ??
-          { ...incidents[incidents.length - 1], id: incidentId, ...edits[incidentId] };
-        return (
-          <Details
-            key={id}
-            back={() => go("/incidents")}
-            item={item}
-            username={user.username}
-            manage={manage}
-            update={(patch) =>
-              setEdits((previous) => ({
-                ...previous,
-                [incidentId]: { ...previous[incidentId], ...patch },
-              }))
-            }
-            location={
-              devices.some((d) => d.id === item.sensor)
-                ? link(name(item.sensor), "/sensors?id=" + item.sensor)
-                : name(item.sensor)
-            }
-          />
-        );
+        return <Details key={id} id={incidentId} back={() => go("/incidents")}
+          manage={manage} username={user.username} go={go} />;
       }
       return <IncidentList go={go} />;
     }
