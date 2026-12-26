@@ -135,6 +135,30 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(detector.update(other, 33 + i / 9))
         self.assertEqual(detector.update(other, 34)["temperature_c"], 30)
 
+    async def test_thermal_preview(self):
+        from aiortc.mediastreams import MediaStreamError
+
+        source = purethermal.PureThermal()
+        self.assertTrue(source.streamable)
+        frame = np.full((120, 160), 20, np.float32)
+        frame[:, 80:] = 32
+        source.latest = (10**9, frame)
+        source.status = "ready"
+        track = source.track()
+        preview = await asyncio.wait_for(track.recv(), 1)
+        self.assertEqual((preview.width, preview.height, preview.pts), (160, 120, 90000))
+        pixels = preview.to_ndarray(format="gray")
+        self.assertGreater(pixels[60, 120], pixels[60, 40])
+        self.assertEqual((frame.min(), frame.max()), (20, 32))
+        pending = asyncio.create_task(track.recv())
+        await asyncio.sleep(0)
+        self.assertFalse(pending.done())
+        source.latest = (2 * 10**9, frame)
+        self.assertEqual((await asyncio.wait_for(pending, 1)).pts, 180000)
+        source.status = "fault"
+        with self.assertRaises(MediaStreamError):
+            await track.recv()
+
     async def test_thermal_outbox(self):
         base = np.full((120, 160), 29315, np.uint16)
         warm = base.copy()

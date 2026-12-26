@@ -82,6 +82,10 @@ background in five of nine frames. One continuous detection produces one
 This is a possible activity alert. Test detection distances and false alarms
 at each mounting location.
 
+Once the detector is ready, the 160×120 live preview maps each frame’s coolest
+pixels to dark purple and warmest pixels to pale yellow. Colors show relative
+temperature within that frame. Detection uses the original Celsius readings.
+
 ### 4. Ground station
 
 ```bash

@@ -3,6 +3,7 @@ import logging
 import time
 
 from . import Source
+from .preview import preview_track
 
 
 class Basler(Source):
@@ -59,25 +60,4 @@ class Basler(Source):
             stop.set()
 
     def track(self):
-        from aiortc import VideoStreamTrack
-        from fractions import Fraction
-        source = self
-
-        class Preview(VideoStreamTrack):
-            previous = 0
-
-            async def recv(self):
-                while source.status == "ready":
-                    stamp, frame = source.latest
-                    if stamp != self.previous:
-                        self.previous = stamp
-                        preview = await asyncio.to_thread(frame.reformat, 960, 600, "yuv420p")
-                        preview.pts = stamp * 90000 // 10**9
-                        preview.time_base = Fraction(1, 90000)
-                        return preview
-                    await asyncio.sleep(0.01)
-                self.stop()
-                from aiortc.mediastreams import MediaStreamError
-                raise MediaStreamError
-
-        return Preview()
+        return preview_track(self, lambda frame: frame.reformat(960, 600, "yuv420p"))
