@@ -13,6 +13,7 @@ services:
       test:
         - CMD-SHELL
         - PGPASSWORD="$$POSTGRES_PASSWORD" psql -Xw -h postgres -U aerosentinel -d aerosentinel -c 'SELECT 1' >/dev/null
+      start_period: 30s
       interval: 3s
       retries: 15
   broker:
