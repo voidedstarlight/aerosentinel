@@ -1,3 +1,4 @@
+import { subscribe } from "./updates";
 import type { NodeInfo } from "@aerosentinel/types";
 import { LocationPicker } from "./CampusMap";
 import { api } from "./accounts";
@@ -190,32 +191,56 @@ function incidentTitle(type: string) {
   } as Record<string, string>)[type] ?? type;
 }
 
-export function IncidentList({ device }: { device?: string }) {
-  const path = device ? "incidents?device=" + encodeURIComponent(device) : "incidents";
-  const [cases, setCases] = useState<IncidentRecord[]>();
+function useRecords<T>(resource: "incidents" | "sensors", path: string | null, revision = 0) {
+  const [snapshot, setSnapshot] = useState<{ path: string; records: T[] }>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!path) return;
+    const key = path;
+    const endpoint = resource === "sensors" ? "sensors" : path;
     let stopped = false;
-    let timer: number;
+    let fetching = false;
+    let queued = false;
+    let retry: number;
     async function refresh() {
+      if (fetching) {
+        queued = true;
+        return;
+      }
+      clearTimeout(retry);
+      fetching = true;
       try {
-        const records = await api(path);
+        const records = await api(endpoint);
         if (!stopped) {
-          setCases(records);
+          setSnapshot({ path: key, records });
           setFailed(false);
         }
       } catch {
-        if (!stopped) setFailed(true);
+        if (!stopped) {
+          setFailed(true);
+          retry = window.setTimeout(refresh, 5000);
+        }
       } finally {
-        if (!stopped) timer = window.setTimeout(refresh, 10000);
+        fetching = false;
+        if (queued && !stopped) {
+          queued = false;
+          void refresh();
+        }
       }
     }
-    refresh();
+    const unsubscribe = subscribe(resource, refresh);
     return () => {
       stopped = true;
-      clearTimeout(timer);
+      clearTimeout(retry);
+      unsubscribe();
     };
-  }, [path]);
+  }, [path, resource, revision]);
+  return { records: snapshot?.path === path ? snapshot.records : undefined, failed };
+}
+
+export function IncidentList({ device }: { device?: string }) {
+  const path = device ? "incidents?device=" + encodeURIComponent(device) : "incidents";
+  const { records: cases, failed } = useRecords<IncidentRecord>("incidents", path);
   if (!cases)
     return (
       <p role="status">
@@ -596,41 +621,8 @@ export function Registration({
 
 export function useSensors(path: string | null) {
   const [revision, reload] = useState(0);
-  const [snapshot, setSnapshot] = useState<{
-    path: string;
-    devices: SensorRecord[];
-  }>();
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!path) return;
-    let stopped = false;
-    let timer: number;
-    const refresh = async () => {
-      try {
-        const records = await api("sensors");
-        if (!stopped) {
-          setSnapshot({ path, devices: records });
-          setFailed(false);
-        }
-      } catch {
-        if (!stopped) setFailed(true);
-      } finally {
-        if (!stopped) timer = window.setTimeout(refresh, 5000);
-      }
-    };
-    refresh();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [path, revision]);
-
-  return {
-    refresh: () => reload((n) => n + 1),
-    devices: snapshot?.path === path ? snapshot.devices : undefined,
-    failed,
-  };
+  const { records: devices, failed } = useRecords<SensorRecord>("sensors", path, revision);
+  return { refresh: () => reload((n) => n + 1), devices, failed };
 }
 
 export function SensorList({

@@ -870,3 +870,26 @@ dialog.connect-sensor {
   border-radius: 0.7rem;
   background: black;
 }
+
+.change-notice {
+  position: fixed;
+  z-index: 10000;
+  top: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  overflow-wrap: anywhere;
+}
+.change-notice:not(:empty) {
+  padding: 0.8rem 1.2rem;
+  background: var(--ink);
+  color: white;
+  border-left: 0.3rem solid var(--blue);
+  border-radius: 0.65rem;
+  box-shadow: 0 4px 16px #041e2f38;
+}
+.change-notice > div + div {
+  margin-top: 0.4rem;
+}

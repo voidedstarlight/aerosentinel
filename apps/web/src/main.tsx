@@ -1,3 +1,4 @@
+import { onNotice } from "./updates";
 import { SensorCameras } from "./SensorCameras";
 import {
   CampusMap,
@@ -49,6 +50,27 @@ function App() {
     </main>
   );
 }
+function ChangeNotice() {
+  const [messages, setMessages] = useState<string[]>([]);
+  useEffect(() => {
+    let timer: number;
+    const stop = onNotice((message) => {
+      setMessages((previous) => [...previous.slice(-2), message]);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setMessages([]), 5000);
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, []);
+  return (
+    <div className="change-notice" role="status" aria-live="polite">
+      {messages.map((message, index) => <div key={index}>{message}</div>)}
+    </div>
+  );
+}
+
 function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
@@ -530,6 +552,7 @@ function Website({ user }: { user: Account }) {
   }
   return (
     <>
+      <ChangeNotice />
       <nav className={(menu ? "expanded " : "") + (!page ? "onmap" : "")}>
         <button
           aria-label="Menu"

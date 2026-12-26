@@ -2,6 +2,7 @@
   "name": "@aerosentinel/web",
   "private": true,
   "scripts": {
+    "test": "node --experimental-strip-types --test tests/updates.test.mjs",
     "build": "tsc --noEmit && rspack build",
     "dev": "rspack serve --config rspack.dev.cjs"
   },

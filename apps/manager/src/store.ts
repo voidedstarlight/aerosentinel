@@ -1,10 +1,9 @@
+import { broadcast, sensorsChanged } from "./notifications";
 import { Pool } from "pg";
 import { z } from "zod";
 import { readFileSync } from "node:fs";
-import { EventEmitter } from "node:events";
 import mqtt from "mqtt";
 
-export const updates = new EventEmitter();
 export const db = new Pool();
 db.on("error", (e) => console.error(e.message));
 export const identifier = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
@@ -136,8 +135,23 @@ setInterval(() => {
   for (const device of history.keys()) recentMetrics(device);
 }, 60000).unref();
 
+// A silent device produces no MQTT message when its data goes stale.
+const deadlines = new Map<string, NodeJS.Timeout>();
+function expire(key: string, delay: number) {
+  clearTimeout(deadlines.get(key));
+  deadlines.set(key, setTimeout(() => {
+    deadlines.delete(key);
+    if (key.startsWith("health:")) broadcast("sensors", key.slice(7) + " went offline");
+    else sensorsChanged();
+  }, delay).unref());
+}
+
 export function clearMetrics(device: string) {
   history.delete(device);
+  for (const key of ["health:" + device, "metrics:" + device]) {
+    clearTimeout(deadlines.get(key));
+    deadlines.delete(key);
+  }
 }
 
 export const acknowledgmentSchema = z.object({
@@ -150,6 +164,11 @@ export async function initialize() {
   await db.query(
     readFileSync(__dirname + "/migrations/001-initial.sql", "utf8"),
   );
+  const { rows } = await db.query(
+    `SELECT device_id, extract(epoch FROM last_seen + interval '90 seconds' - now()) * 1000 AS remaining
+     FROM nodes WHERE enabled AND last_seen > now() - interval '90 seconds'`,
+  );
+  for (const row of rows) expire("health:" + row.device_id, Math.ceil(row.remaining));
 }
 
 export async function ingest(topic: string, payload: Buffer) {
@@ -158,12 +177,13 @@ export async function ingest(topic: string, payload: Buffer) {
   if (body.device_id !== device) throw Error("Topic mismatch");
   if (kind === "info") {
     const info = infoSchema.parse(body);
-    await db.query(
+    const result = await db.query(
       `UPDATE nodes SET system_info=$2, sources='[]'
        WHERE device_id=$1 AND enabled AND
        (system_info IS NULL OR (system_info->>'started_at')::timestamptz < $3::timestamptz)`,
       [device, info, info.started_at],
     );
+    if (result.rowCount) broadcast("sensors", device + " information updated");
     return;
   }
   if (kind === "metrics") {
@@ -186,14 +206,21 @@ export async function ingest(topic: string, payload: Buffer) {
     samples.push(sample);
     if (samples.length > 1440) samples.shift();
     history.set(device, samples);
+    expire("metrics:" + device, 15000);
+    sensorsChanged();
     return;
   }
   if (kind === "health") {
     const health = healthSchema.parse(body);
-    await db.query(
+    const result = await db.query(
       "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2 AND enabled",
       [health.pending, device],
     );
+    if (result.rowCount) {
+      if (!deadlines.has("health:" + device)) broadcast("sensors", device + " came online");
+      else sensorsChanged();
+      expire("health:" + device, 90000);
+    }
     return;
   }
   if (kind !== "events") throw Error("Unknown topic");
@@ -209,13 +236,15 @@ export async function ingest(topic: string, payload: Buffer) {
       INSERT INTO assets(incident_id,asset_id)
       SELECT id,unnest($5::text[]) FROM added ON CONFLICT DO NOTHING
     )
-    SELECT id FROM added UNION ALL
-    SELECT id FROM incidents WHERE device_id=$1 AND event_id=$2 AND observation=$3::jsonb
+    SELECT id, true AS created FROM added UNION ALL
+    SELECT id, false AS created FROM incidents WHERE device_id=$1 AND event_id=$2 AND observation=$3::jsonb
   `,
     [device, event.event_id, event, event.zone_id, event.asset_ids],
   );
   if (!result.rowCount)
     throw Error("Unknown node, zone mismatch or conflicting event");
+  if (result.rows[0].created && !event.mock)
+    broadcast("incidents", "New incident #" + result.rows[0].id + " from " + device);
   return acknowledgmentSchema.parse({
     device_id: device,
     event_id: event.event_id,
@@ -260,8 +289,6 @@ export function subscribe() {
       return;
     try {
       const ack = await ingest(topic, payload);
-      if (topic.endsWith("/metrics")) return;
-      updates.emit("change");
       if (ack)
         client.publish(
           "aerosentinel/sensors/" + ack.device_id + "/acks",

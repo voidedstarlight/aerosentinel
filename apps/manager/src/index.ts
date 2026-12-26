@@ -1,3 +1,4 @@
+import { broadcast as notify, revoke, watch } from "./notifications";
 import { readFileSync } from "node:fs";
 import { deviceAccess } from "./devices";
 import { mediaAccess, groundPath } from "./media";
@@ -16,7 +17,6 @@ import {
   initialize,
   recentMetrics,
   subscribe,
-  updates,
   deviceId,
   nodeSchema,
   identifier,
@@ -331,6 +331,24 @@ async function start() {
       cases: cases.rows,
     };
   }
+  app.get(
+    "/api/updates/socket",
+    {
+      websocket: true,
+      preValidation: async (req, res) => {
+        const { origin, host } = req.headers;
+        const local = host === "127.0.0.1:8080" && origin === "http://" + host;
+        if (!local && origin !== "https://" + host)
+          return res.code(403).send();
+      },
+    },
+    (socket, req) => {
+      watch(socket, {
+        session: digest(req.cookies.session),
+        username: req.user.username,
+      }, req.sessionExpires!);
+    },
+  );
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
       SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info, sources,
@@ -370,86 +388,31 @@ async function start() {
   });
   app.get("/api/dashboard", (req) => dashboard(req.user));
 
-  const viewers = new Map<WebSocket, () => void>();
-  async function sendDashboard(socket: WebSocket, session: string) {
-    try {
-      const { rows } = await db.query(
-        `SELECT username,role,admin FROM sessions JOIN users USING(username)
-         WHERE digest=$1 AND expires>now()`,
-        [session],
-      );
-      if (!rows.length) {
-        socket.close(1008, "Sign in required");
-      } else {
-        const snapshot = await dashboard(rows[0]);
-        if (socket.readyState !== socket.OPEN) return;
-        if (socket.bufferedAmount >= 1048576) {
-          socket.terminate();
-          return;
-        }
-        socket.send(JSON.stringify(snapshot));
-      }
-    } catch (error) {
-      app.log.error(error);
-      socket.close(1011, "Dashboard unavailable");
-    }
-  }
-  function broadcast() {
-    for (const refresh of viewers.values()) refresh();
-  }
-  updates.on("change", broadcast);
   for (const event of ["connect", "close"] as const)
-    broker.on(event, () => updates.emit("change"));
+    broker.on(event, () => notify("sensors", broker.connected ? "Sensor broker connected" : "Sensor broker disconnected"));
   app.addHook("onResponse", async (req, res) => {
     if (
       req.method !== "GET" &&
       req.url.startsWith("/api/") &&
       res.statusCode < 300
     ) {
+      const route = req.routeOptions.url;
+      if (route === "/api/logout") revoke("session", digest(req.cookies.session));
+      if (route === "/api/users/:username")
+        revoke("username", (req.params as { username: string }).username);
+      if (route === "/api/incidents/:id")
+        notify("incidents", "Incident #" + (req.params as { id: string }).id + " updated");
+      if (route === "/api/nodes/:device")
+        notify("inventory", req.method === "DELETE" ? "Sensor removed" : "Sensor updated");
+      else if (route === "/api/enroll" || route?.startsWith("/api/nodes"))
+        notify("sensors", route === "/api/enroll" ? "Sensor enrolled" :
+          route === "/api/nodes" && req.method === "POST" ? "Sensor registered" : "Sensor updated");
       if (req.routeOptions.url === "/api/ground-stations/:station/revoke") {
         const { station } = req.params as { station: string };
         feeds.get("station-" + station)?.socket.close(1008, "Station revoked");
       }
-      updates.emit("change");
     }
   });
-  app.get(
-    "/api/dashboard/socket",
-    {
-      websocket: true,
-      preValidation: async (req, res) => {
-        if (req.headers.origin !== "https://" + req.headers.host)
-          return res.code(403).send();
-      },
-    },
-    (socket, req) => {
-      const session = digest(req.cookies.session);
-      let queued = false;
-      let sending = false;
-      async function refresh() {
-        queued = true;
-        if (sending) return;
-        sending = true;
-        while (queued && socket.readyState === socket.OPEN) {
-          queued = false;
-          await sendDashboard(socket, session);
-        }
-        sending = false;
-      }
-      viewers.set(socket, refresh);
-      const expiry = setTimeout(
-        () => socket.close(1008, "Sign in required"),
-        Math.max(0, (req.sessionExpires?.getTime() ?? 0) - Date.now()),
-      );
-      socket.on("close", () => {
-        clearTimeout(expiry);
-        viewers.delete(socket);
-      });
-      socket.on("error", () => socket.terminate());
-      void refresh();
-    },
-  );
-
   app.get(
     "/api/ground/socket",
     {
@@ -485,7 +448,6 @@ async function start() {
         timeout.unref();
       };
       arm();
-      updates.emit("change");
       socket.on("message", (payload) => {
         let message: unknown;
         try {
@@ -503,23 +465,16 @@ async function start() {
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;
         entry.updatedAt = new Date().toISOString();
-        updates.emit("change");
       });
       socket.on("error", () => socket.terminate());
       socket.on("close", () => {
         clearTimeout(timeout);
         if (feeds.get(station) !== entry) return;
         feeds.delete(station);
-        updates.emit("change");
       });
     },
   );
-  const heartbeat = setInterval(() => {
-    for (const socket of viewers.keys())
-      if (socket.readyState === socket.OPEN) socket.ping();
-  }, 20_000);
-  heartbeat.unref();
-
+  setInterval(() => notify("heartbeat"), 20000).unref();
   app.post("/api/incidents/:id", async (req, res) => {
     const { id } = z
       .object({ id: z.coerce.number().int().positive() })
