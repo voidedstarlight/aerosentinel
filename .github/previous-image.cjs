@@ -13,6 +13,7 @@ function paths(app) {
     ...(app === "manager"
       ? [
           "apps/web",
+          "apps/archive",
           "packages",
           "package.json",
           "package-lock.json",

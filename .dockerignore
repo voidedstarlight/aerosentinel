@@ -11,3 +11,6 @@
 !packages/*/package.json
 !packages/types/index.d.ts
 !packages/tsconfig/base.json
+!apps/archive/src/**
+!apps/archive/schema.sql
+!apps/archive/tsconfig.json

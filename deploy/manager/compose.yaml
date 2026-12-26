@@ -69,6 +69,32 @@ services:
       CERT_DIR: /certs
     volumes:
       - ./certs:/certs:ro
+  archive-init:
+    image: ${MANAGER_IMAGE:?Load release.env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: ["node", "dist/archive/bootstrap.js"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aerosentinel
+      PGUSER: aerosentinel
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - archive-secrets:/archive-secrets
+  archive:
+    image: ${MANAGER_IMAGE:?Load release.env}
+    command: ["node", "dist/archive/index.js"]
+    restart: unless-stopped
+    depends_on:
+      archive-init:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: postgres
+      PGDATABASE: aerosentinel
+    volumes:
+      - archive-secrets:/archive-secrets:ro
+      - archive-data:/archive-data
   proxy:
     image: nginx:1.28-alpine
     labels:
@@ -96,6 +122,8 @@ services:
 volumes:
   postgres:
   mqtt-data:
+  archive-secrets:
+  archive-data:
 
 configs:
   mosquitto:

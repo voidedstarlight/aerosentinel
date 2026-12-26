@@ -22,7 +22,7 @@ case "$1" in
     read -rp "Delete all aerosentinel-dev volumes including PostgreSQL? Type reset: " answer
     [[ $answer == reset ]] && "${args[@]}" down -v
     exit ;;
-  all|web|manager) services=(proxy) ;;
+  all|web|manager) services=(proxy archive) ;;
   sensor|ground) services=("$1") ;;
   *) exit 2 ;;
 esac

@@ -9,7 +9,7 @@
     "setup": "npm run setup -w @aerosentinel/sensor",
     "test": "npm test --workspaces --if-present",
     "sensor": "npm start -w @aerosentinel/sensor",
-    "build": "npm run build -w @aerosentinel/manager && npm run build -w @aerosentinel/web",
+    "build": "npm run build -w @aerosentinel/archive && npm run build -w @aerosentinel/manager && npm run build -w @aerosentinel/web",
     "start": "node dist/manager/index.js",
     "contracts": "npm run build -w @aerosentinel/manager && node packages/contracts/export.cjs",
     "dev": "bash deploy/local/dev.sh all",

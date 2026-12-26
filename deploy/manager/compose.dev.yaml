@@ -16,6 +16,14 @@ services:
         - {action: sync+restart, path: ../../apps/manager/migrations, target: /app/apps/manager/migrations}
         - {action: rebuild, path: ../../package-lock.json}
         - {action: rebuild, path: ../../packages/types}
+  archive-init:
+    image: aerosentinel-archive:local
+    build:
+      context: ../..
+      dockerfile: apps/manager/Dockerfile
+  archive:
+    pull_policy: never
+    image: aerosentinel-archive:local
   proxy:
     ports: !override ["127.0.0.1:1833:1833"]
     volumes:

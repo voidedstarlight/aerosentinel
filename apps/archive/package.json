@@ -1,0 +1,22 @@
+{
+  "name": "@aerosentinel/archive",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc && node -e \"require('node:fs').copyFileSync('schema.sql','../../dist/archive/schema.sql')\"",
+    "test": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@tus/file-store": "^2.1.4",
+    "@tus/server": "^2.4.9",
+    "fastify": "^5",
+    "pg": "^8",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/pg": "^8",
+    "typescript": "^7.1.2"
+  }
+}
