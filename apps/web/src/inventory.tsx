@@ -2,6 +2,7 @@ import { subscribe } from "./updates";
 import type { NodeInfo } from "@aerosentinel/types";
 import { LocationPicker } from "./CampusMap";
 import { api } from "./accounts";
+import { IncidentLink } from "./IncidentLink";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChevronsLeft,
@@ -238,7 +239,7 @@ function useRecords<T>(resource: "incidents" | "sensors", path: string | null, r
   return { records: snapshot?.path === path ? snapshot.records : undefined, failed };
 }
 
-export function IncidentList({ device }: { device?: string }) {
+export function IncidentList({ device, go }: { device?: string; go: (url: string) => void }) {
   const path = device ? "incidents?device=" + encodeURIComponent(device) : "incidents";
   const { records: cases, failed } = useRecords<IncidentRecord>("incidents", path);
   if (!cases)
@@ -257,7 +258,9 @@ export function IncidentList({ device }: { device?: string }) {
           <ul className="sensor-incidents">
             {cases.map((c) => (
               <li key={c.id} className="case">
-                #{c.id} {incidentTitle(c.type)}
+                <IncidentLink id={c.id} go={go}>
+                  #{c.id} {incidentTitle(c.type)}
+                </IncidentLink>
                 <span>
                   <b className={c.status === "Closed" ? "ok" : "hot"}>{c.status}</b>
                   {" · "}{new Date(c.observed_at).toLocaleString()}
@@ -310,7 +313,7 @@ export function IncidentList({ device }: { device?: string }) {
             <span className={c.status === "Closed" ? "ok" : "hot"}>
               {c.status.toUpperCase()}
             </span>,
-            c.id,
+            <IncidentLink id={c.id} go={go}>{c.id}</IncidentLink>,
             new Date(c.observed_at).toLocaleString(),
             title,
             c.zone_id,

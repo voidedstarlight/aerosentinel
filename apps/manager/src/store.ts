@@ -243,8 +243,9 @@ export async function ingest(topic: string, payload: Buffer) {
   );
   if (!result.rowCount)
     throw Error("Unknown node, zone mismatch or conflicting event");
-  if (result.rows[0].created && !event.mock)
-    broadcast("incidents", "New incident #" + result.rows[0].id + " from " + device);
+  const { id, created } = result.rows[0];
+  if (created && !event.mock)
+    broadcast("incidents", "New incident #" + id + " from " + device, id);
   return acknowledgmentSchema.parse({
     device_id: device,
     event_id: event.event_id,

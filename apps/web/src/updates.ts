@@ -36,8 +36,8 @@ function connect() {
   current.onclose = disconnected;
   current.onmessage = ({ data }) => {
     if (socket !== current) return;
-    const { type, message } = JSON.parse(data);
-    if (message) notice?.(message);
+    const { type, message, incidentId } = JSON.parse(data);
+    if (message) notice?.(message, type === "incidents" ? incidentId : undefined);
     if (type === "ready") {
       ready = true;
       retry = 1000;
@@ -62,8 +62,8 @@ export function subscribe(resource: Resource, load: () => void) {
 }
 
 // The signed-in shell owns one connection across route changes.
-let notice: ((message: string) => void) | undefined;
-export function onNotice(show: (message: string) => void) {
+let notice: ((message: string, incidentId?: number) => void) | undefined;
+export function onNotice(show: NonNullable<typeof notice>) {
   notice = show;
   connect();
   return () => {

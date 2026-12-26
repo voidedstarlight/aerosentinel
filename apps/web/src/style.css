@@ -893,3 +893,7 @@ dialog.connect-sensor {
 .change-notice > div + div {
   margin-top: 0.4rem;
 }
+.change-notice a {
+  color: inherit;
+  pointer-events: auto;
+}

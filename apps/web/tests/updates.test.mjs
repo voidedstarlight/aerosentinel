@@ -18,7 +18,7 @@ test("live lists share one socket and resync after connection loss", async (t) =
   });
   const messages = [];
   let incidents = 0, sensors = 0;
-  const stop = onNotice(message => messages.push(message));
+  const stop = onNotice((message, incidentId) => messages.push([message, incidentId]));
   const unsubscribe = subscribe("incidents", () => incidents++);
   const remove = subscribe("sensors", () => sensors++);
   t.after(() => {
@@ -37,10 +37,10 @@ test("live lists share one socket and resync after connection loss", async (t) =
   await until(() => sensors === 1 && incidents === 1);
   broadcast("heartbeat");
   broadcast("sensors");
-  broadcast("incidents", "New incident");
+  broadcast("incidents", "New incident #87", 87);
   await until(() => messages.length === 1);
   assert.deepEqual([connections, incidents, sensors], [1, 2, 3]);
-  assert.deepEqual(messages, ["New incident"]);
+  assert.deepEqual(messages, [["New incident #87", 87]]);
   for (const client of server.clients) client.terminate();
   await until(() => incidents === 3); // Offline REST fallback
   await until(() => connections === 2 && incidents === 4);
@@ -48,6 +48,12 @@ test("live lists share one socket and resync after connection loss", async (t) =
   broadcast("inventory", "Sensor removed");
   await until(() => incidents === 5);
   assert.equal(sensors, 5);
+  broadcast("incidents", "Incident #87 updated", 87);
+  await until(() => incidents === 6);
+  assert.deepEqual(messages.slice(1), [
+    ["Sensor removed", undefined],
+    ["Incident #87 updated", 87],
+  ]);
   const closed = once([...server.clients][0], "close");
   revoke("session", "test");
   assert.equal((await closed)[0], 1008);

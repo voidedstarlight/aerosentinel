@@ -400,8 +400,6 @@ async function start() {
       if (route === "/api/logout") revoke("session", digest(req.cookies.session));
       if (route === "/api/users/:username")
         revoke("username", (req.params as { username: string }).username);
-      if (route === "/api/incidents/:id")
-        notify("incidents", "Incident #" + (req.params as { id: string }).id + " updated");
       if (route === "/api/nodes/:device")
         notify("inventory", req.method === "DELETE" ? "Sensor removed" : "Sensor updated");
       else if (route === "/api/enroll" || route?.startsWith("/api/nodes"))
@@ -495,6 +493,7 @@ async function start() {
     );
     if (!result.rowCount)
       return res.code(409).send({ error: "Case closed or unavailable" });
+    notify("incidents", "Incident #" + id + " updated", id);
     return {};
   });
   mediaAccess(app, broker);

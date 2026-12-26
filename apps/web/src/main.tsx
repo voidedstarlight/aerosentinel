@@ -1,4 +1,5 @@
 import { onNotice } from "./updates";
+import { IncidentLink } from "./IncidentLink";
 import { SensorCameras } from "./SensorCameras";
 import {
   CampusMap,
@@ -50,12 +51,12 @@ function App() {
     </main>
   );
 }
-function ChangeNotice() {
-  const [messages, setMessages] = useState<string[]>([]);
+function ChangeNotice({ go }: { go: (url: string) => void }) {
+  const [messages, setMessages] = useState<{ message: string; incidentId?: number }[]>([]);
   useEffect(() => {
     let timer: number;
-    const stop = onNotice((message) => {
-      setMessages((previous) => [...previous.slice(-2), message]);
+    const stop = onNotice((message, incidentId) => {
+      setMessages((previous) => [...previous.slice(-2), { message, incidentId }]);
       clearTimeout(timer);
       timer = window.setTimeout(() => setMessages([]), 5000);
     });
@@ -66,7 +67,13 @@ function ChangeNotice() {
   }, []);
   return (
     <div className="change-notice" role="status" aria-live="polite">
-      {messages.map((message, index) => <div key={index}>{message}</div>)}
+      {messages.map(({ message, incidentId }, index) => (
+        <div key={index}>
+          {incidentId === undefined ? message : (
+            <IncidentLink id={incidentId} go={go}>{message}</IncidentLink>
+          )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -75,7 +82,8 @@ function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
   const [devices, setDevices] = useState(sensors);
-  const [cases, setCases] = useState(incidents);
+  const [edits, setEdits] = useState<Record<number, Partial<Incident>>>({});
+  const cases = incidents.map((c) => ({ ...c, ...edits[c.id] }));
   const [station, register] = useState(true);
   const [mission, previewMission] = useState(false);
 
@@ -91,8 +99,7 @@ function Website({ user }: { user: Account }) {
   useEffect(() => {
     if (record) setRegistration(undefined);
   }, [record]);
-  const sensor = devices.find((d) => d.id === id),
-    item = cases.find((c) => String(c.id) === id);
+  const sensor = devices.find((d) => d.id === id);
   function reset() {
     setRegistration(undefined);
     route(location.pathname + location.search);
@@ -134,11 +141,7 @@ function Website({ user }: { user: Account }) {
   }
   function list(rows: Incident[], missions = false) {
     return rows.map((c) => (
-      <button
-        className="case plain"
-        key={c.id}
-        onClick={() => go("/incidents?id=" + c.id)}
-      >
+      <IncidentLink className="case" key={c.id} id={c.id} go={go}>
         #{c.id} {c.title} {(!sensor || missions) && name(c.sensor)}
         <span>
           <Status open={c.open} />  | {" "}
@@ -150,13 +153,16 @@ function Website({ user }: { user: Account }) {
             </>
           )}
         </span>
-      </button>
+      </IncidentLink>
     ));
   }
   function content() {
     if (page === "staff") return <Staff user={user} />;
     if (page === "incidents") {
-      if (item)
+      const incidentId = Number(id);
+      if (Number.isSafeInteger(incidentId) && incidentId > 0 && String(incidentId) === id) {
+        const item = cases.find((c) => c.id === incidentId) ??
+          { ...incidents[incidents.length - 1], id: incidentId, ...edits[incidentId] };
         return (
           <Details
             key={id}
@@ -165,7 +171,10 @@ function Website({ user }: { user: Account }) {
             username={user.username}
             manage={manage}
             update={(patch) =>
-              setCases(cases.map((c) => (c === item ? { ...c, ...patch } : c)))
+              setEdits((previous) => ({
+                ...previous,
+                [incidentId]: { ...previous[incidentId], ...patch },
+              }))
             }
             location={
               devices.some((d) => d.id === item.sensor)
@@ -174,7 +183,8 @@ function Website({ user }: { user: Account }) {
             }
           />
         );
-      return <IncidentList />;
+      }
+      return <IncidentList go={go} />;
     }
     if (page === "sensors") {
       if (!inventory.devices)
@@ -368,7 +378,7 @@ function Website({ user }: { user: Account }) {
                 <>
                   <h2>Incidents on this sensor</h2>
                   {record ? (
-                    <IncidentList key={id} device={id} />
+                    <IncidentList key={id} device={id} go={go} />
                   ) : (
                     list(cases.filter((c) => c.sensor === id))
                   )}
@@ -552,7 +562,7 @@ function Website({ user }: { user: Account }) {
   }
   return (
     <>
-      <ChangeNotice />
+      <ChangeNotice go={go} />
       <nav className={(menu ? "expanded " : "") + (!page ? "onmap" : "")}>
         <button
           aria-label="Menu"
