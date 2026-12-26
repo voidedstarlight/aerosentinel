@@ -1,36 +1,75 @@
-const { existsSync, readFileSync, writeFileSync } = require("node:fs");
+const fs = require("node:fs");
+const { execFileSync } = require("node:child_process");
 const { createHash } = require("node:crypto");
 const plan = require("./release.cjs");
+const { RELEASE_TAG: tag, GITHUB_REPOSITORY: repository } = process.env;
+if (!/^[\w.-]+\/[\w.-]+$/.test(repository))
+  throw Error("Expected repository owner/name");
+const release = plan(tag);
+const version = "v" + release.version;
+const owner = repository.split("/")[0].toLowerCase();
+const output = "dist/releases";
+fs.mkdirSync(output, { recursive: true });
 
-const { apps, version } = plan(process.env.RELEASE_TAG);
-const { GITHUB_REPOSITORY: repository, GITHUB_SHA: revision } = process.env;
-if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(revision)) {
-  throw new Error("Expected repository owner/name and release commit SHA");
-}
-
-function checksum(file) {
-  return createHash("sha256").update(readFileSync(file)).digest("hex");
-}
-
-const broker = "deploy/manager/broker.crt";
-const ca = "deploy/manager/broker-ca.crt";
-if (existsSync(broker) !== existsSync(ca)) {
-  throw new Error("Include both broker.crt and broker-ca.crt for a site-issued certificate");
-}
-
-const template = readFileSync("deploy/install.sh.in", "utf8");
-for (const app of apps) {
-
+for (const app of release.apps) {
+  const dir = fs.mkdtempSync(output + "/bundle-");
+  const key = app.toUpperCase();
+  const name = "aerosentinel-" + app + ".tar.gz";
   const values = {
-    app, repository, revision,
-    helper: checksum("deploy/manager/mqtt-certs.sh"),
-    proxy: checksum("deploy/manager/proxy.conf"),
-    media: checksum("deploy/manager/mediamtx.yml"),
-    brokerCert: existsSync(broker) ? checksum(broker) : "",
-    brokerCa: existsSync(ca) ? checksum(ca) : "",
-    version: "v" + version,
-    checksum: checksum("deploy/" + app + "/compose.yaml"),
+    repository,
+    version,
+    app,
+    tag,
+    mode: "update",
+    checksum: "",
   };
-  const script = template.replace(/@(\w+)@/g, (_, key) => values[key]);
-  writeFileSync("install-" + app + ".sh", script, { mode: 0o755 });
+  function render(template, dest) {
+    const source = fs.readFileSync("deploy/" + template + ".sh.in", "utf8");
+    fs.writeFileSync(
+      dest,
+      source.replace(/@(\w+)@/g, (_, key) => {
+        if (!(key in values)) throw Error("Unknown field " + key);
+        return values[key];
+      }),
+      { mode: 0o755 },
+    );
+    execFileSync("bash", ["-n", dest]);
+  }
+  const files = ["compose.yaml", "defaults.env"];
+  if (app === "manager") {
+    files.push("mqtt-certs.sh", "proxy.conf", "mediamtx.yml");
+    const certs = ["broker.crt", "broker-ca.crt"];
+    if (certs.some((f) => fs.existsSync("deploy/manager/" + f)))
+      files.push(...certs);
+  }
+  for (const file of files)
+    fs.copyFileSync("deploy/" + app + "/" + file, dir + "/" + file);
+  fs.writeFileSync(
+    dir + "/release.env",
+    key +
+      "_VERSION=" +
+      version +
+      "\n" +
+      key +
+      "_IMAGE=ghcr.io/" +
+      owner +
+      "/aerosentinel-" +
+      app +
+      ":" +
+      version +
+      "\n",
+  );
+  render("install", dir + "/install.sh");
+  render("release", dir + "/update.sh");
+  execFileSync("tar", ["-czf", output + "/" + name, "-C", dir, "."]);
+  fs.rmSync(dir, { recursive: true });
+  values.checksum = createHash("sha256")
+    .update(fs.readFileSync(output + "/" + name))
+    .digest("hex");
+  fs.writeFileSync(
+    output + "/" + name + ".sha256",
+    values.checksum + "  " + name + "\n",
+  );
+  values.mode = "install";
+  render("release", output + "/install-" + app + ".sh");
 }

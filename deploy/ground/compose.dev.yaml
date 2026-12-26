@@ -1,0 +1,18 @@
+services:
+  ground:
+    build:
+      context: ../..
+      target: development
+      dockerfile: apps/ground/Dockerfile
+    devices: !reset []
+    group_add: !reset []
+    depends_on: [proxy]
+    environment:
+      FPV_PUBLISH_ENABLED: "false"
+    volumes: !override
+      - client:/certs:ro
+    develop:
+      watch:
+        - {action: sync+restart, path: ../../apps/ground/src, target: /app, ignore: ["__pycache__/"]}
+        - {action: sync+restart, path: ../../packages/media/whip.py, target: /app/whip.py}
+        - {action: rebuild, path: ../../apps/ground/requirements.txt}

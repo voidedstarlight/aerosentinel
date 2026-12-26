@@ -4,9 +4,7 @@
   "scripts": {
     "setup": "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt jsonschema==4.25.1",
     "start": "PYTHONPATH=../../packages/media .venv/bin/python -m uvicorn sensor:app --app-dir src --port 1832",
-    "test": "PYTHONPATH=src:../../packages/media .venv/bin/python -m unittest discover -s tests -v",
-    "demo": "docker compose -f ../../deploy/local/sensor.yaml up --build -d",
-    "demo:down": "docker compose -f ../../deploy/local/sensor.yaml down"
+    "test": "PYTHONPATH=src:../../packages/media .venv/bin/python -m unittest discover -s tests -v"
   },
   "version": "0.1.0"
 }

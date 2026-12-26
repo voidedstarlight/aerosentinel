@@ -1,0 +1,35 @@
+# Paths in the merged project resolve from deploy/manager.
+services:
+  certificates:
+    image: python:3.12-slim
+    command: ["sh", "/demo/certs.sh"]
+    volumes:
+      - ../local/broker:/demo:ro
+      - ./mqtt-certs.sh:/generate.sh:ro
+      - server:/server
+      - client:/client
+      - manager:/manager
+    tmpfs: [/tmp]
+  broker:
+    ports: !reset []
+    configs: !reset []
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        if [ ! -s /mosquitto/data/security.json ]; then
+          cp /demo/security.json /mosquitto/data/security.json
+          chown 1883:1883 /mosquitto/data/security.json
+        fi
+        exec mosquitto -c /demo/mosquitto.conf
+    volumes: !override
+      - ../local/broker:/demo:ro
+      - server:/server:ro
+      - mqtt-data:/mosquitto/data
+volumes:
+  manager:
+  client:
+  server:

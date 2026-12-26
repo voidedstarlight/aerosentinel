@@ -35,13 +35,17 @@ jobs:
           ADMIN_PASSWORD: validation-only
           MQTT_HOST: broker
           MQTT_PASSWORD: validation-only
-          SENSOR_VERSION: test
-          MANAGER_VERSION: test
-          GROUND_VERSION: test
+          RELEASE_TAG: v0.0.0-ci
           WHIP_URL: https://192.0.2.1:1833/live/fpv/whip
           MEDIA_HOST: 192.0.2.1
           MEDIA_PUBLISH_PASSWORD: validation-only
         run: |
-          for file in deploy/{manager,sensor,ground,local}/compose.yaml deploy/local/sensor.yaml; do
-            docker compose -f "$file" config -q
+          node .github/install-assets.cjs
+          (cd dist/releases && sha256sum -c *.sha256)
+          for archive in dist/releases/*.tar.gz; do
+            dir=$(mktemp -d)
+            tar -xzf "$archive" -C "$dir"
+            docker compose --env-file "$dir/defaults.env" --env-file "$dir/release.env" -f "$dir/compose.yaml" config -q
           done
+          bash deploy/local/dev.sh config -q
+          bash .github/test-bundles.sh

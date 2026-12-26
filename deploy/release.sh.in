@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Generated as a standalone bootstrap or as the installed updater.
+set -euo pipefail
+umask 077
+app='@app@'
+repository='@repository@'
+mode='@mode@'
+fail() { echo "$*" >&2; exit 1; }
+
+if [[ $mode == update ]]; then
+  cd "$(dirname "$0")"
+  [[ -f .env && -f release.env && -f compose.yaml ]] || fail "Install $app first"
+  (( $# <= 1 )) || fail "Usage: ./update.sh [vX.Y.Z]"
+  tag=${1:-latest}
+  if [[ $tag =~ ^[0-9] ]]; then tag=v$tag; fi
+  [[ $tag == latest || $tag =~ ^($app-)?v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || fail "Invalid release tag"
+else
+  tag='@tag@'
+  if [[ -f .env && -f compose.yaml && -f install.sh ]] &&
+     grep -q "^${app^^}_IMAGE=" release.env; then
+    exec bash ./install.sh "$@"
+  fi
+  [[ ! -e .env && ! -e compose.yaml ]] || fail "Use an empty installation directory"
+  [[ ${1:-} =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Usage: bash install-$app.sh HOST"
+fi
+
+exec 9<.
+flock -n 9 || fail "Installation busy"
+stage=$(mktemp -d "$PWD/.installing.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+archive="aerosentinel-$app.tar.gz"
+fetch() {
+  if [[ -n ${GH_TOKEN:-} ]]; then
+    local args=()
+    if [[ $tag != latest ]]; then args+=("$tag"); fi
+    gh release download "${args[@]}" -R "$repository" -p "$1" -D "$stage"
+  else
+    local path="download/$tag"
+    if [[ $tag == latest ]]; then path=latest/download; fi
+    curl -fsSL --proto '=https' "https://github.com/$repository/releases/$path/$1" -o "$stage/$1"
+  fi
+}
+fetch "$archive"
+fetch "$archive.sha256"
+read -r expected file < "$stage/$archive.sha256"
+[[ $file == "$archive" && $expected =~ ^[0-9a-f]{64}$ ]] || fail "Invalid checksum file"
+if [[ $mode == install ]]; then
+  [[ $expected == '@checksum@' ]] || fail "Archive differs from pinned installer"
+fi
+actual=$(sha256sum < "$stage/$archive")
+[[ ${actual%% *} == "$expected" ]] || fail "Archive checksum mismatch"
+mkdir "$stage/files"
+tar -xzf "$stage/$archive" --no-same-owner -C "$stage/files"
+bundle="$stage/files"
+grep -q "^${app^^}_IMAGE=" "$bundle/release.env" || fail "Wrong application"
+if [[ $mode == update ]]; then
+  # Validate before replacing any live files. Never source host-provided values.
+  compose=(docker compose --env-file "$bundle/defaults.env" --env-file "$PWD/.env"
+    --env-file "$bundle/release.env" -f "$bundle/compose.yaml")
+  unset COMPOSE_PROJECT_NAME COMPOSE_FILE "${app^^}_IMAGE" "${app^^}_VERSION"
+  "${compose[@]}" config -q
+  "${compose[@]}" pull
+  backup=$(mktemp -d "$PWD/.previous.XXXXXXXX")
+  echo "Saving previous release files in $backup"
+fi
+for path in "$bundle"/*; do
+  file=${path##*/}
+  [[ -f $path && ! -L $path && ! -L $file && ! -d $file ]] || fail "Invalid file: $file"
+  if [[ $mode == install && -e $file ]]; then fail "File already exists: $file"; fi
+done
+for path in "$bundle"/*; do
+  file=${path##*/}
+  if [[ $mode == update && -f $file ]]; then cp -p "$file" "$backup/"; fi
+  mv -T "$path" "$file"
+done
+if [[ $mode == update ]]; then
+  docker compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml up -d --wait --wait-timeout 90
+  cat release.env
+else
+  rm -rf -- "$stage"
+  flock -u 9
+  exec bash ./install.sh "$@"
+fi

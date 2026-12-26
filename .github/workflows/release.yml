@@ -52,21 +52,19 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - name: Generate versioned installers
+      - name: Generate deployment bundles
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           node .github/install-assets.cjs
-          for script in install-*.sh; do
-            bash -n "$script"
-          done
+          (cd dist/releases && sha256sum -c *.sha256)
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           STABLE: ${{ fromJSON(needs.plan.outputs.release).stable }}
         run: |
-          assets=(install-*.sh)
+          assets=(dist/releases/install-*.sh dist/releases/*.tar.gz dist/releases/*.sha256)
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
             gh release upload "$TAG" "${assets[@]}" --clobber
             if [[ "$draft" == true ]]; then
@@ -77,5 +75,6 @@ jobs:
             if [[ "$STABLE" == false ]]; then
               flags+=(--prerelease)
             fi
+            if [[ "$TAG" != v* ]]; then flags+=(--latest=false); fi
             gh release create "$TAG" "${flags[@]}" "${assets[@]}"
           fi

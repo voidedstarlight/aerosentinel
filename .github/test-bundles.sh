@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Exercise release bootstrap, re-enrollment and updates without contacting hosts.
+set -euo pipefail
+export fixtures="$PWD/dist/releases" real_docker
+real_docker=$(command -v docker)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin"
+export PATH="$tmp/bin:$PATH"
+cat >"$tmp/bin/docker" <<'DOCKER'
+#!/usr/bin/env bash
+echo "$*" >> calls
+if [[ " $* " == *" config "* ]]; then exec "$real_docker" "$@"; fi
+DOCKER
+cat >"$tmp/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+set -eu
+dest=${!#}
+url=${@: -3:1}
+echo "$url" >> requests
+case "$url" in
+ */mqtt-ca.crt) echo ca >"$dest" ;;
+ */api/*) printf '{"username":"station-1","device_id":"pi07","zone_id":"yard","port":8883,"password":"%064d"}' 1 > "$dest" ;;
+ *) cp "$fixtures/${url##*/}" "$dest"
+    if [[ ${CORRUPT:-} && $url == *.tar.gz ]]; then echo bad >> "$dest"; fi ;;
+esac
+CURL
+chmod +x "$tmp/bin/"*
+unset GH_TOKEN
+token=$(printf '%043d=.%064d' 0 1)
+for app in manager sensor ground; do
+  mkdir "$tmp/$app"
+  cd "$tmp/$app"
+  bash "$fixtures/install-$app.sh" localhost "$token"
+  test -s .env
+  echo 'SITE_SETTING=keep' >> .env
+  if [[ $app != manager ]]; then
+    ./install.sh localhost "$token"
+    test "$(grep -c ' pull$' calls)" = 1
+    test "$(grep -c '/api/' requests)" = 2
+    grep -q '^SITE_SETTING=keep$' .env
+  fi
+  cp .env before
+  echo '# obsolete' >> defaults.env
+  if CORRUPT=yes ./update.sh >failure.log 2>&1; then exit 1; fi
+  grep -q 'checksum mismatch' failure.log
+  grep -q obsolete defaults.env
+  ./update.sh
+  grep -q 'latest/download/' requests
+  ./update.sh v1.2.3
+  grep -q '/download/v1.2.3/' requests
+  cmp .env before
+  if grep -q obsolete defaults.env; then exit 1; fi
+done

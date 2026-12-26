@@ -1,14 +1,14 @@
 name: aerosentinel
 services:
   sensor:
-    image: ghcr.io/${GHCR_OWNER:-voidedstarlight}/aerosentinel-sensor:${SENSOR_VERSION:?Choose a published image version}
+    image: ${SENSOR_IMAGE:?Load release.env}
     restart: unless-stopped
     environment:
       DEVICE_ID: ${DEVICE_ID:-pi07}
       ZONE_ID: ${ZONE_ID:-east-yard}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}
       MQTT_HOST: ${MQTT_HOST:?Set MQTT_HOST}
-      MQTT_PORT: ${MQTT_PORT:-8883}
+      MQTT_PORT: ${MQTT_PORT}
       CERT_DIR: /certs
     ports:
       - "127.0.0.1:1832:1832"

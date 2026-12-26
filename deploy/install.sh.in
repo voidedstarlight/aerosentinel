@@ -3,145 +3,94 @@ set -euo pipefail
 umask 077
 app='@app@'
 version='@version@'
-repository='@repository@'
-revision='@revision@'
-
-fail() {
-  echo "$*" >&2
-  exit 1
-}
-
-# Lock the directory itself, so the lock never appears in the file check.
+cd "$(dirname "$0")"
+fail() { echo "$*" >&2; exit 1; }
 exec 9<.
-flock -n 9 || fail "An installation is already running here."
-unset GLOBIGNORE
-shopt -s nullglob dotglob
-for entry in *; do
-  [[ "$entry" -ef "${BASH_SOURCE[0]}" ]] && continue
-  read -r -p "Other files exist in $PWD. Continue and update the application configuration? [y/N] " answer || exit 1
-  [[ $answer =~ ^([Yy]|[Yy][Ee][Ss])$ ]] || exit 1
-  break
+flock -n 9 || fail "Installation busy"
+for file in compose.yaml defaults.env release.env; do
+  [[ -f $file ]] || fail "Incomplete bundle: missing $file"
 done
-shopt -u nullglob dotglob
-for path in docker-compose.yml .env certs broker-certs proxy.conf mediamtx.yml ground-ca.crt; do
-  [[ ! -L $path ]] || fail "Refusing to replace a symlink: $path"
+for file in .env certs broker-certs ground-ca.crt; do
+  [[ ! -L $file ]] || fail "Refusing symlink: $file"
 done
-
-if [[ $app == manager ]]; then
-  [[ $# == 1 ]] || fail "Usage: bash install-manager.sh LAN_IP_OR_DNS"
-  host=$1
-elif [[ $app == ground ]]; then
-  [[ $# == 1 ]] || fail "Usage: bash install-ground.sh MANAGER_HOST"
-  host=$1
+existing=false
+if [[ -f .env ]]; then
+  if [[ $app == manager ]]; then
+    echo "Already installed. Use ./update.sh to update."
+    exit 0
+  fi
+  existing=true
+  host=$(sed -n 's/^MANAGER_HOST=//p' .env)
+  echo "Using existing installation. Re-enrolling with $host."
 else
-  [[ $# == 2 ]] || fail "Usage: bash install-sensor.sh MANAGER_HOST ENROLLMENT_TOKEN"
-  host=$1
-  pin=${2%%.*}
-  token=${2#*.}
-  [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[0-9a-f]{64}$ ]] || fail "Invalid enrollment token"
+  host=${1:-}
 fi
-[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Specify an IP address or DNS hostname"
-
+[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Usage: ./install.sh HOST"
 stage=$(mktemp -d "$PWD/.installing.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-download() {
-  local path=$1 dest=$2 checksum=$3 actual
-  if [[ -n ${GH_TOKEN:-} ]]; then
-    gh api -H 'Accept: application/vnd.github.raw+json' \
-      "repos/$repository/contents/$path?ref=$revision" > "$dest"
-  else
-    curl -fsSL --proto '=https' "https://raw.githubusercontent.com/$repository/$revision/$path" -o "$dest"
-  fi
-  actual=$(sha256sum < "$dest")
-  [[ ${actual%% *} == "$checksum" ]] || fail "Checksum mismatch for $path"
-}
-download "deploy/$app/compose.yaml" "$stage/source.yaml" '@checksum@'
-owner=${repository%%/*}
-image="ghcr.io/${owner,,}/aerosentinel-$app:$version"
-sed -E "s|^( +image: )ghcr.io/.*/aerosentinel-$app:.*$|\\1$image|" \
-  "$stage/source.yaml" > "$stage/docker-compose.yml"
 envfile="$stage/.env"
-unset COMPOSE_FILE COMPOSE_PROJECT_NAME POSTGRES_PASSWORD ADMIN_USER ADMIN_PASSWORD SECURE_COOKIE
-unset MQTT_HOST MQTT_PORT MQTT_PASSWORD DEVICE_ID ZONE_ID
-unset MEDIA_HOST MEDIA_PUBLISH_USERNAME MEDIA_PUBLISH_PASSWORD
-unset WHIP_URL VIDEO_DEVICE VIDEO_GID GROUND_VERSION
-compose=(docker compose --env-file "$envfile" -f "$stage/docker-compose.yml")
-
+unset COMPOSE_FILE COMPOSE_PROJECT_NAME "${app^^}_IMAGE" "${app^^}_VERSION"
+compose=(docker compose --env-file defaults.env --env-file "$envfile" --env-file release.env -f compose.yaml)
+image=$(sed -n "s/^${app^^}_IMAGE=//p" release.env)
 if [[ $app == manager ]]; then
-  download deploy/manager/proxy.conf "$stage/proxy.conf" '@proxy@'
-  download deploy/manager/mediamtx.yml "$stage/mediamtx.yml" '@media@'
-  if [[ -f .env ]] && grep -q '^POSTGRES_PASSWORD=.' .env; then
-    grep -q '^ADMIN_PASSWORD=.' .env || fail "Missing existing administrator password"
-    sed '/^MANAGER_VERSION=/d; /^MQTT_HOST=/d; /^MEDIA_HOST=/d' .env > "$envfile"
-  else
-    volumes=$(docker volume ls --format '{{.Name}}')
-    if grep -Fxq 'aerosentinel-manager_postgres' <<< "$volumes"; then
-      fail "Existing PostgreSQL volume detected. Restore the original manager .env from backup or a .previous.* directory before installing."
-    fi
-    db=$(openssl rand -hex 32)
-    admin=$(openssl rand -hex 32)
-    printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=Administrator\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
+  volumes=$(docker volume ls --format '{{.Name}}')
+  if grep -Fxq 'aerosentinel-manager_postgres' <<< "$volumes"; then
+    fail "Refusing to initialize new credentials against an existing database"
   fi
-  echo "MANAGER_VERSION=$version" >> "$envfile"
+  for name in POSTGRES_PASSWORD ADMIN_PASSWORD MEDIA_PUBLISH_PASSWORD MQTT_PASSWORD; do
+    secret=$(openssl rand -hex 32)
+    echo "$name=$secret"
+  done > "$envfile"
   echo "MEDIA_HOST=$host" >> "$envfile"
-  if ! grep -q '^MEDIA_PUBLISH_PASSWORD=.' "$envfile"; then
-    printf 'MEDIA_PUBLISH_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> "$envfile"
+  [[ ! -e certs && ! -e broker-certs ]] || fail "Use an empty installation directory"
+  bash mqtt-certs.sh "$stage" "$host"
+  if [[ -f broker.crt ]]; then
+    # Site-issued certificates require the matching private key on this host.
+    key=${BROKER_KEY:-server.key}
+    [[ -r $key ]] || fail "Set BROKER_KEY to the local key matching the published broker certificate."
+    cp broker.crt "$stage/broker-certs/server.crt"
+    cp broker-ca.crt "$stage/site-ca.crt"
+    server="$stage/broker-certs/server.crt"
+    cp "$key" "$stage/broker-certs/server.key"
+    openssl pkey -in "$key" -pubout > "$stage/key.pub"
+    openssl x509 -in "$server" -pubkey -noout > "$stage/cert.pub"
+    cmp -s "$stage/key.pub" "$stage/cert.pub" || fail "Broker key mismatch"
+    verify=(-verify_hostname "$host")
+    if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then verify=(-verify_ip "$host"); fi
+    openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" -verify_hostname broker "$server"
+    openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
+    cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
   fi
-  if ! grep -q '^MQTT_PASSWORD=.' "$envfile"; then
-    password=$(openssl rand -hex 32)
-    echo "MQTT_PASSWORD=$password" >> "$envfile"
-  fi
-  if [[ ! -f certs/server.crt ]]; then
-    download deploy/manager/mqtt-certs.sh "$stage/generate.sh" '@helper@'
-    bash "$stage/generate.sh" "$stage" "$host"
-    if [[ -n '@brokerCert@' ]]; then
-      # Site-issued certificates require the matching private key on this host.
-      key=${BROKER_KEY:-broker-certs/server.key}
-      [[ -r $key ]] || fail "Set BROKER_KEY to the local key matching the published broker certificate."
-      download deploy/manager/broker.crt "$stage/broker-certs/server.crt" '@brokerCert@'
-      download deploy/manager/broker-ca.crt "$stage/site-ca.crt" '@brokerCa@'
-      server="$stage/broker-certs/server.crt"
-      cp "$key" "$stage/broker-certs/server.key"
-      openssl pkey -in "$key" -pubout > "$stage/key.pub"
-      openssl x509 -in "$server" -pubkey -noout > "$stage/cert.pub"
-      cmp -s "$stage/key.pub" "$stage/cert.pub" || fail "Broker key mismatch"
-      verify=(-verify_hostname "$host")
-      if [[ $host =~ ^[0-9.]+$ || $host == *:* ]]; then verify=(-verify_ip "$host"); fi
-      openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" -verify_hostname broker "$server"
-      openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
-      cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
-    fi
-  fi
-elif [[ $app == ground ]]; then
-  if [[ -f .env ]]; then
-    sed '/^GROUND_VERSION=/d; /^WHIP_URL=/d; /^MEDIA_PUBLISH_USERNAME=/d; /^MEDIA_PUBLISH_PASSWORD=/d' .env > "$envfile"
-  else
-    touch "$envfile"
-  fi
-  url="https://$host:1833"
-  if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
-  printf "GROUND_VERSION=%s\nWHIP_URL=pending\n" "$version" >> "$envfile"
-  if ! grep -q '^VIDEO_DEVICE=.' "$envfile"; then
-    echo 'VIDEO_DEVICE=/dev/video6' >> "$envfile"
-  fi
-  command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
-  echo 'MEDIA_PUBLISH_PASSWORD=pending' >> "$envfile"
 else
   command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
-  # Complete downloads before consuming the single-use token.
-  printf 'MQTT_HOST=%s\nMQTT_PASSWORD=pending\n' "$host" > "$envfile"
+  url="https://$host:1833"
+  if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
+  if $existing; then
+    sed -E '/^(WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
+  else
+    echo "MANAGER_HOST=$host" > "$envfile"
+  fi
+  if [[ $app == ground ]]; then
+    printf 'WHIP_URL=pending\nMEDIA_PUBLISH_PASSWORD=pending\n' >> "$envfile"
+  else
+    printf 'MQTT_HOST=%s\nMQTT_PASSWORD=pending\n' "$host" >> "$envfile"
+  fi
 fi
-
 images=$("${compose[@]}" config --images)
-grep -Fxq "$image" <<< "$images" || fail "Pinned image missing from Compose"
-"${compose[@]}" pull
-
-if [[ $app == ground ]]; then
-  read -r -s -p "Ground station enrollment bundle: " bundle
-  printf '\n'
+grep -Fxq "$image" <<< "$images" || fail "Pinned image missing"
+if ! $existing; then "${compose[@]}" pull; fi
+if [[ $app != manager ]]; then
+  bundle=${2:-}
+  if $existing && [[ $# == 1 && ${1:-} == *=.* ]]; then bundle=$1; fi
+  if [[ -z $bundle ]]; then
+    read -rs -p "One-time enrollment bundle: " bundle
+    printf '\n'
+  fi
   pin=${bundle%%.*}
   token=${bundle#*.}
   [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[a-f0-9]{64}$ ]] || fail "Invalid enrollment bundle"
+fi
+if [[ $app == ground ]]; then
   curl -fsSk --pinnedpubkey "sha256//$pin" "$url/mqtt-ca.crt" -o "$stage/ground-ca.crt"
   chmod 644 "$stage/ground-ca.crt"
   printf '{"token":"%s"}' "$token" | curl -fsS --cacert "$stage/ground-ca.crt" \
@@ -166,15 +115,14 @@ PYTHON
 fi
 
 if [[ $app == sensor ]]; then
-  url="https://$host:1833"
-  if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
   mkdir "$stage/certs"
   # Authenticate the first CA download with the HTTPS public key from the UI.
   curl -fsSk --pinnedpubkey "sha256//$pin" "$url/mqtt-ca.crt" -o "$stage/certs/ca.crt"
   printf '{"token":"%s"}' "$token" | curl -fsS --cacert "$stage/certs/ca.crt" \
     --pinnedpubkey "sha256//$pin" -H 'Content-Type: application/json' -H 'X-AeroSentinel: 1' \
     --data-binary @- "$url/api/enroll" -o "$stage/response.json"
-  python3 - "$stage/response.json" "$version" "$host" > "$envfile" <<'PY'
+  sed -i '/^MQTT_HOST=/d; /^MQTT_PASSWORD=/d' "$envfile"
+  python3 - "$stage/response.json" "$host" >> "$envfile" <<'PY'
 import json, re, sys
 with open(sys.argv[1]) as response:
     data = json.load(response)
@@ -183,8 +131,7 @@ for field in ("device_id", "zone_id"):
         raise ValueError(field)
 if not re.fullmatch(r"[0-9a-f]{64}", data["password"]) or not 1 <= int(data["port"]) <= 65535:
     raise ValueError("Invalid MQTT credentials")
-print("SENSOR_VERSION=" + sys.argv[2])
-print("MQTT_HOST=" + sys.argv[3])
+print("MQTT_HOST=" + sys.argv[2])
 print("MQTT_PORT=" + str(int(data["port"])))
 print("MQTT_PASSWORD=" + data["password"])
 print("DEVICE_ID=" + data["device_id"])
@@ -202,32 +149,20 @@ install_certs() {
   mv -T "$stage/$folder" "$folder"
 }
 backup=$(mktemp -d "$PWD/.previous.XXXXXXXX")
-for file in .env docker-compose.yml proxy.conf mediamtx.yml ground-ca.crt; do
-  if [[ -f $file ]]; then cp "$file" "$backup/"; fi
-done
+if $existing; then cp .env "$backup/"; fi
 if [[ -d $stage/broker-certs ]]; then install_certs broker-certs 1883; fi
 if [[ -d $stage/certs ]]; then install_certs certs 1000; fi
-if [[ $app == manager ]]; then
-  mv -T "$stage/proxy.conf" proxy.conf
-  mv -T "$stage/mediamtx.yml" mediamtx.yml
-elif [[ $app == ground ]]; then
+if [[ $app == ground ]]; then
+  if [[ -f ground-ca.crt ]]; then cp ground-ca.crt "$backup/"; fi
   mv -T "$stage/ground-ca.crt" ground-ca.crt
 fi
 mv -T "$envfile" .env
-mv -T "$stage/docker-compose.yml" docker-compose.yml
-rmdir "$backup" 2>/dev/null || echo "Previous configuration saved in $backup"
-if [[ $app == ground ]]; then
-  echo "Installed ground $version in $PWD"
-  echo "Set VIDEO_DEVICE and VIDEO_GID in .env for your capture adapter."
-  echo "Start the ground station with docker compose up -d ground. It idles by default."
+rmdir "$backup" 2>/dev/null || echo "Previous credentials saved in $backup"
+if [[ $app == ground ]] && ! $existing; then
+  echo "Set VIDEO_DEVICE and VIDEO_GID in .env before starting ground."
   exit 0
 fi
-if ! docker compose --env-file .env -f docker-compose.yml up -d --wait --wait-timeout 90; then
-  if [[ $app == manager ]]; then
-    echo "Check docker compose -f docker-compose.yml logs postgres manager proxy mediamtx. For authentication failures, see PostgreSQL recovery in the README." >&2
-  fi
-  exit 1
-fi
+docker compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml up -d --wait --wait-timeout 90
 echo "Installed $app $version in $PWD"
 if [[ $app == manager ]]; then
   echo "Open https://$host:1833 using certs/ca.crt as the trust anchor. See ADMIN_PASSWORD in .env."

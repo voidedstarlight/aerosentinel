@@ -1,0 +1,35 @@
+services:
+  manager:
+    build:
+      context: ../..
+      dockerfile: apps/manager/Dockerfile
+      target: development
+    command: ["sh", "-ec", "npm run build -w @aerosentinel/manager && mkdir -p dist/manager/public && exec node dist/manager/index.js"]
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    volumes:
+      - manager:/certs:ro
+    develop:
+      watch:
+        - {action: sync+restart, path: ../../apps/manager/src, target: /app/apps/manager/src}
+        - {action: sync+restart, path: ../../apps/manager/migrations, target: /app/apps/manager/migrations}
+        - {action: rebuild, path: ../../package-lock.json}
+        - {action: rebuild, path: ../../packages/types}
+  proxy:
+    ports: !override ["127.0.0.1:1833:1833"]
+    volumes:
+      - manager:/certs:ro
+  mediamtx:
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    ports: !override ["127.0.0.1:8189:8189/udp"]
+    volumes: !override
+      - type: volume
+        source: manager
+        target: /campus-ca.crt
+        read_only: true
+        volume:
+          subpath: ca.crt
+      - ./mediamtx.yml:/mediamtx.yml:ro

@@ -6,7 +6,7 @@ RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1
       --platform "manylinux2014_$arch" --platform "manylinux_2_28_$arch" \
       --platform "manylinux_2_34_$arch" --target /deps -r requirements.txt
 
-FROM python:3.12-slim
+FROM python:3.12-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 WORKDIR /app
@@ -16,3 +16,11 @@ COPY apps/ground/src/ ./
 USER 1000:1000
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 CMD ["python", "publisher.py"]
+
+# Compose Watch needs write access only in the development target.
+FROM runtime AS development
+USER root
+RUN chown -R 1000:1000 /app
+USER 1000:1000
+
+FROM runtime AS production

@@ -9,11 +9,20 @@
     "setup": "npm run setup -w @aerosentinel/sensor",
     "test": "npm test --workspaces --if-present",
     "sensor": "npm start -w @aerosentinel/sensor",
-    "demo": "npm run demo -w @aerosentinel/sensor",
-    "demo:down": "npm run demo:down -w @aerosentinel/sensor",
     "build": "npm run build -w @aerosentinel/manager && npm run build -w @aerosentinel/web",
     "start": "node dist/manager/index.js",
-    "contracts": "npm run build -w @aerosentinel/manager && node packages/contracts/export.cjs"
+    "contracts": "npm run build -w @aerosentinel/manager && node packages/contracts/export.cjs",
+    "dev": "bash deploy/local/dev.sh all",
+    "dev:web": "bash deploy/local/dev.sh web",
+    "dev:manager": "bash deploy/local/dev.sh manager",
+    "dev:sensor": "bash deploy/local/dev.sh sensor",
+    "dev:ground": "bash deploy/local/dev.sh ground",
+    "dev:logs": "bash deploy/local/dev.sh logs",
+    "dev:down": "bash deploy/local/dev.sh down",
+    "dev:reset": "bash deploy/local/dev.sh reset"
   },
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "devDependencies": {
+    "concurrently": "^9.2.5"
+  }
 }

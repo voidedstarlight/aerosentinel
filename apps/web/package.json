@@ -2,7 +2,8 @@
   "name": "@aerosentinel/web",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && rspack build"
+    "build": "tsc --noEmit && rspack build",
+    "dev": "rspack serve --config rspack.dev.cjs"
   },
   "dependencies": {
     "@fontsource-variable/geologica": "^6.0.0",
@@ -14,8 +15,11 @@
     "@aerosentinel/types": "1.0.0",
     "@rspack/cli": "^2.3.7",
     "@rspack/core": "^2.3.7",
+    "@rspack/dev-server": "^2.2.5",
+    "@rspack/plugin-react-refresh": "^2.0.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "react-refresh": "^0.19.0",
     "typescript": "^7.1.2"
   },
   "version": "0.1.0"

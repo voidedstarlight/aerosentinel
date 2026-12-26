@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: tags
         env:
           APP: ${{ inputs.app }}
@@ -39,7 +40,25 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7.4.0
+      - id: reuse
+        name: Copy unchanged image if available
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ fromJSON(inputs.release).version }}
+          TAGS: ${{ steps.tags.outputs.tags }}
+        run: |
+          if ! git rev-parse --verify HEAD^ >/dev/null 2>&1; then exit 0; fi
+          previous=$(node .github/previous-image.cjs)
+          if [[ -z $previous ]]; then exit 0; fi
+          source="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/aerosentinel-$APP:$previous"
+          if ! docker buildx imagetools inspect "$source" >/dev/null; then exit 0; fi
+          IFS=, read -ra refs <<< "$TAGS"
+          args=()
+          for ref in "${refs[@]}"; do args+=(-t "$ref"); done
+          docker buildx imagetools create "${args[@]}" "$source"
+          echo "copied=true" >> "$GITHUB_OUTPUT"
+      - if: steps.reuse.outputs.copied != 'true'
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: apps/${{ inputs.app }}/Dockerfile

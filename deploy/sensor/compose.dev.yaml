@@ -1,0 +1,18 @@
+services:
+  sensor:
+    build:
+      context: ../..
+      target: development
+      dockerfile: apps/sensor/Dockerfile
+    depends_on: [broker]
+    environment:
+      MQTT_PASSWORD: demo-pi07
+    volumes: !override
+      - client:/certs:ro
+      - data:/data
+    device_cgroup_rules: !reset []
+    develop:
+      watch:
+        - {action: sync+restart, path: ../../apps/sensor/src, target: /app, ignore: ["__pycache__/"]}
+        - {action: sync+restart, path: ../../packages/media/whip.py, target: /app/whip.py}
+        - {action: rebuild, path: ../../apps/sensor/requirements.txt}

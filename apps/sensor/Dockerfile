@@ -7,7 +7,7 @@ RUN case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) exit 1
       --platform "manylinux2014_$arch" --platform "manylinux_2_17_$arch" --platform "manylinux_2_31_$arch" --platform "manylinux_2_28_$arch" --platform "manylinux_2_34_$arch" \
       --target /deps -r requirements.txt && mkdir /data
 
-FROM python:3.12-slim
+FROM python:3.12-slim AS runtime
 WORKDIR /app
 COPY packages/media/whip.py ./
 COPY --from=wheels /deps/ /usr/local/lib/python3.12/site-packages/
@@ -17,3 +17,11 @@ EXPOSE 1832
 USER 1000:1000
 ENV DB_PATH=/data/events.sqlite3 PYTHONDONTWRITEBYTECODE=1
 CMD ["python", "-m", "uvicorn", "sensor:app", "--host", "0.0.0.0", "--port", "1832"]
+
+# Compose Watch needs write access only in the development target.
+FROM runtime AS development
+USER root
+RUN chown -R 1000:1000 /app
+USER 1000:1000
+
+FROM runtime AS production
