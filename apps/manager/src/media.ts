@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { MqttClient } from "mqtt";
 import { z } from "zod";
 import { authenticateStation } from "./ground";
-import { db, identifier, deviceId } from "./store";
+import { db, identifier, deviceId, commandSchema } from "./store";
 
 export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv");
 const secret = () => randomBytes(32).toString("hex");
@@ -36,9 +36,8 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
     const token = current && current.expires > now() ? current.token : secret();
     const expires = now() + 30;
     leases.set(path, { token, expires });
-    // Reuse the enrolled node's private manager-to-node subscription.
-    broker.publish("aerosentinel/sensors/" + device + "/acks",
-      JSON.stringify({ type: "stream", source, path, token, expires }),
+    broker.publish("aerosentinel/sensors/" + device + "/commands",
+      JSON.stringify(commandSchema.parse({ type: "stream", source, path, token, expires })),
       { qos: 1, retain: false, properties: { messageExpiryInterval: 30 } });
     return { path };
   });

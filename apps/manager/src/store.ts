@@ -19,19 +19,64 @@ export const nodeSchema = z.object({
   zone_id: sensorId,
   ip: z.union([z.ipv4(), z.ipv6()]),
 });
-export const eventSchema = z.object({
-  schema_version: z.literal(1),
+const ratio = z.number().min(0).max(1);
+const boxes = z.array(z.strictObject({
+  x: ratio, y: ratio, width: ratio.positive(), height: ratio.positive(),
+}).refine(b => b.x + b.width <= 1 + 1e-9 && b.y + b.height <= 1 + 1e-9)).min(1).max(256);
+const temperature = z.number().min(-273.15).max(2000);
+const observation = z.strictObject({
+  schema_version: z.literal(2),
   device_id: sensorId,
   zone_id: sensorId,
   event_id: identifier,
   observed_at: z.iso.datetime({ offset: true }),
-  type: z.literal("surface_temperature"),
-  value: z.number().min(-273.15).max(2000),
-  unit: z.literal("degC"),
-  quality: z.object({ clock_synced: z.boolean(), calibration: identifier }),
+  source_id: identifier,
   rule_revision: identifier,
   asset_ids: z.array(identifier).max(100),
-  mock: z.boolean().optional(),
+  mock: z.boolean(),
+});
+export const eventSchema = z.discriminatedUnion("type", [
+  observation.extend({
+    type: z.literal("thermal.temperature_anomaly"),
+    source_type: z.literal("thermal"),
+    data: z.strictObject({
+      temperature_c: temperature,
+      background_c: temperature,
+      delta_c: z.number(),
+      threshold_c: z.number().positive(),
+      bounding_boxes: boxes,
+    }),
+  }),
+  observation.extend({
+    type: z.literal("visible.person_detected"),
+    source_type: z.literal("visible"),
+    data: z.strictObject({
+      count: z.int().positive(), confidence: ratio, bounding_boxes: boxes,
+    }),
+  }),
+  observation.extend({
+    type: z.literal("visible.large_motion"),
+    source_type: z.literal("visible"),
+    data: z.strictObject({
+      changed_area_ratio: ratio, threshold_ratio: ratio, duration_ms: z.int().nonnegative(),
+    }),
+  }),
+  observation.extend({
+    type: z.literal("audio.level_anomaly"),
+    source_type: z.literal("audio"),
+    data: z.strictObject({
+      peak_dbfs: z.number().max(0), background_dbfs: z.number().max(0),
+      delta_db: z.number(), duration_ms: z.int().nonnegative(),
+    }),
+  }),
+]);
+
+export const commandSchema = z.strictObject({
+  type: z.literal("stream"),
+  source: identifier,
+  path: z.string().regex(/^[a-f0-9]{64}$/),
+  token: z.string().regex(/^[a-f0-9]{64}$/),
+  expires: z.int().positive(),
 });
 
 export const sourceSchema = z.object({

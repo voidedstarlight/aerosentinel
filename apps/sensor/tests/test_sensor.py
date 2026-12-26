@@ -32,11 +32,11 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
 
     def raise_incident(self):
         return self.node.raise_incident(
-            observation_type="surface_temperature",
-            value=76.0,
-            unit="degC",
-            quality={"clock_synced": True, "calibration": "current"},
-            rule_revision="thermal-3",
+            source_id="basler",
+            source_type="visible",
+            observation_type="visible.large_motion",
+            data={"changed_area_ratio": 0.5, "threshold_ratio": 0.3, "duration_ms": 200},
+            rule_revision="motion-v1",
             mock=True,
         )
 
@@ -49,7 +49,7 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
                               ("metrics", json.loads(json.dumps(self.node.metrics()))),
                               ("acknowledgment", ack)]:
             with self.subTest(schema=name):
-                validate(payload, json.loads((schemas / f"{name}.v1.schema.json").read_text()))
+                validate(payload, json.loads((schemas / f"{name}.v{payload.get('schema_version', 1)}.schema.json").read_text()))
         self.node.acknowledge(json.dumps(ack))
         self.assertEqual(self.node.health()["pending"], 0)
 
@@ -85,14 +85,18 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         publisher = Publisher(source, self.config)
         self.node.publishers[source.name] = publisher
         event = self.raise_incident()
-        command = dict(type="stream", source="basler", path="a" * 64, token="b" * 64,
-                       device_id="pi07", event_id=event["event_id"], status="accepted")
+        command = dict(type="stream", source="basler", path="a" * 64, token="b" * 64)
+        ack = dict(device_id="pi07", event_id=event["event_id"], status="accepted")
+        self.node.command(json.dumps(ack))
+        schema = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt/command.v1.schema.json"
+        validate(dict(command, expires=130), json.loads(schema.read_text()))
         with patch("streaming.time.time", return_value=100):
-            for expires in (99, 100, 161):
-                self.node.acknowledge(json.dumps(dict(command, expires=expires)))
-            self.assertIsNone(publisher.lease)
             self.node.acknowledge(json.dumps(dict(command, expires=130)))
-            self.node.acknowledge(json.dumps(dict(command, expires=120)))
+            for expires in (99, 100, 161):
+                self.node.command(json.dumps(dict(command, expires=expires)))
+            self.assertIsNone(publisher.lease)
+            self.node.command(json.dumps(dict(command, expires=130)))
+            self.node.command(json.dumps(dict(command, expires=120)))
             self.assertEqual(publisher.lease.expires, 130)
         self.assertEqual(self.node.health()["pending"], 1)
 
@@ -121,13 +125,15 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         for i in range(9):
             self.assertIsNone(detector.update([base, other, cold, other, cold,
                                                other, cold, other, cold][i], 30 + i / 9))
-        self.assertEqual(detector.update(cold, 31), 15)
+        data = detector.update(cold, 31)
+        self.assertEqual(data["temperature_c"], 15)
+        self.assertLess(data["delta_c"], -3)
         self.assertIsNone(detector.update(cold, 31.1))
         for i in range(9):
             self.assertIsNone(detector.update(base, 32 + i / 9))
         for i in range(4):
             self.assertIsNone(detector.update(other, 33 + i / 9))
-        self.assertEqual(detector.update(other, 34), 30)
+        self.assertEqual(detector.update(other, 34)["temperature_c"], 30)
 
     async def test_thermal_outbox(self):
         base = np.full((120, 160), 29315, np.uint16)
@@ -148,7 +154,13 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         mqtt = AsyncMock()
         self.assertTrue(await self.node.publish_next(mqtt))
         event = json.loads(mqtt.publish.await_args.args[1])
-        self.assertEqual(event["value"], 32)
+        schema = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt/observation.v2.schema.json"
+        validate(event, json.loads(schema.read_text()))
+        self.assertEqual(event["source_id"], "purethermal")
+        self.assertEqual(event["data"]["temperature_c"], 32)
+        self.assertEqual(event["data"]["bounding_boxes"], [
+            {"x": 60/160, "y": 20/120, "width": 10/160, "height": 20/120}
+        ])
         self.assertFalse(event["mock"])
         self.assertEqual(event["rule_revision"], "thermal-human-v1")
 

@@ -175,7 +175,8 @@ type IncidentRecord = {
   observed_at: string;
   zone_id: string;
   rule_revision: string;
-  temperature: number;
+  type: string;
+  temperature: number | null;
   artifacts: number;
 };
 
@@ -239,10 +240,12 @@ export function IncidentList() {
         "Media",
       ]}
       rows={cases.map((c) => {
-        const title =
-          c.rule_revision === "thermal-human-v1"
-            ? "Possible human activity"
-            : "Surface temperature";
+        const title = ({
+          "thermal.temperature_anomaly": "Temperature anomaly",
+          "visible.person_detected": "Person detected",
+          "visible.large_motion": "Large movement",
+          "audio.level_anomaly": "Sound level anomaly",
+        } as Record<string, string>)[c.type] ?? c.type;
         return {
           id: c.id,
           filters: {
@@ -259,7 +262,7 @@ export function IncidentList() {
             new Date(c.observed_at).toLocaleString(),
             title,
             c.zone_id,
-            c.temperature.toFixed(2) + " °C",
+            c.temperature == null ? "—" : c.temperature.toFixed(2) + " °C",
             c.device_id,
             c.rule_revision,
             c.artifacts,

@@ -2,16 +2,18 @@ import asyncio
 import logging
 import ssl
 import time
+from typing import Literal
 
 import httpx
 from pydantic import BaseModel, Field
 
 
-class Lease(BaseModel):
-    source: str
+class Lease(BaseModel, extra="forbid", strict=True):
+    type: Literal["stream"]
+    source: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     path: str = Field(pattern=r"^[a-f0-9]{64}$")
     token: str = Field(pattern=r"^[a-f0-9]{64}$")
-    expires: int
+    expires: int = Field(gt=0)
 
 
 class Publisher:

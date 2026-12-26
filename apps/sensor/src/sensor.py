@@ -67,18 +67,18 @@ class Node:
             PRIMARY KEY (device, id))""")
         db.execute("CREATE INDEX IF NOT EXISTS due ON pending(device, retry_at)")
 
-    def raise_incident(self, *, observation_type, value, unit, quality, rule_revision,
+    def raise_incident(self, *, source_id, source_type, observation_type, data, rule_revision,
                        asset_ids=(), mock=False):
         event = {
-            "schema_version": 1,
+            "schema_version": 2,
             "event_id": str(uuid4()),
             "device_id": self.config.device,
             "zone_id": self.config.zone,
             "observed_at": timestamp(),
             "type": observation_type,
-            "value": value,
-            "unit": unit,
-            "quality": quality,
+            "source_id": source_id,
+            "source_type": source_type,
+            "data": data,
             "rule_revision": rule_revision,
             "asset_ids": list(asset_ids),
             "mock": mock,
@@ -131,14 +131,7 @@ class Node:
             ack = json.loads(payload)
         except (ValueError, UnicodeError):
             return
-        if isinstance(ack, dict) and ack.get("type") == "stream":
-            try:
-                lease = Lease.model_validate(ack)
-                self.publishers[lease.source].renew(lease)
-            except (ValueError, KeyError):
-                logging.warning("Invalid source lease")
-            return
-        if (isinstance(ack, dict) and ack.get("device_id") == self.config.device
+        if (isinstance(ack, dict) and "type" not in ack and ack.get("device_id") == self.config.device
                 and ack.get("status") == "accepted" and isinstance(ack.get("event_id"), str)):
             with self.db:
                 self.db.execute("DELETE FROM pending WHERE device=? AND id=?",
@@ -169,9 +162,20 @@ class Node:
             if not await self.publish_next(client):
                 await asyncio.sleep(0.5)
 
+    def command(self, payload):
+        try:
+            lease = Lease.model_validate_json(payload)
+            self.publishers[lease.source].renew(lease)
+        except (ValueError, KeyError):
+            logging.warning("Invalid source lease")
+
     async def receive(self, client):
         async for message in client.messages:
-            if str(message.topic) == self.topic + "/acks" and not message.retain:
+            if message.retain:
+                continue
+            if str(message.topic) == self.topic + "/commands":
+                self.command(message.payload)
+            elif str(message.topic) == self.topic + "/acks":
                 self.acknowledge(message.payload)
 
     async def connect(self, tls):
@@ -183,6 +187,9 @@ class Node:
                     protocol=aiomqtt.ProtocolVersion.V5, tls_context=tls,
                 ) as client:
                     await client.subscribe(self.topic + "/acks", qos=1)
+                    reasons = await client.subscribe(self.topic + "/commands", qos=1)
+                    if any(reason.is_failure for reason in reasons):
+                        raise aiomqtt.MqttError("Command subscription refused")
                     self.connected = True
                     try:
                         async with asyncio.TaskGroup() as tasks:

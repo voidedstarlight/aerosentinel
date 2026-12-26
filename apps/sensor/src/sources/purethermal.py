@@ -61,7 +61,9 @@ class Detector:
             cv2.accumulateWeighted(frame, self.background, 1 / self.count)
             return None
 
-        mask = (np.abs(frame - self.background) >= 3).astype(np.uint8)
+        threshold = 3.0
+        delta = frame - self.background
+        mask = (np.abs(delta) >= threshold).astype(np.uint8)
         # Slowly absorb persistent foreground while following ambient drift.
         cv2.accumulateWeighted(frame, self.background, 0.0005)
         cv2.accumulateWeighted(frame, self.background, 0.0045, mask=1 - mask)
@@ -82,11 +84,27 @@ class Detector:
         if not confirmed.any():
             self.active = False
             return None
-        pixels = frame[confirmed & (candidates != 0)]
-        if not self.active and pixels.size:
-            self.active = True
-            return round(float(pixels.max()), 2)
-        return None
+        matched = confirmed & (candidates != 0)
+        if self.active or not matched.any():
+            return None
+
+        self.active = True
+        # Use the strongest signed departure and its pre-update background.
+        y, x = np.unravel_index(np.argmax(np.abs(delta) * matched), frame.shape)
+        height, width = frame.shape
+        regions = np.unique(labels[matched])
+        boxes = []
+        for region in regions:
+            left, top, w, h, _ = map(int, stats[region])
+            boxes.append({"x": left / width, "y": top / height,
+                          "width": w / width, "height": h / height})
+        return {
+            "temperature_c": round(float(frame[y, x]), 2),
+            "background_c": round(float(frame[y, x] - delta[y, x]), 2),
+            "delta_c": round(float(delta[y, x]), 2),
+            "threshold_c": threshold,
+            "bounding_boxes": boxes,
+        }
 
 
 class PureThermal(Source):
@@ -136,15 +154,15 @@ class PureThermal(Source):
                         raise OSError(f"Cannot configure {device} property {prop}")
                 while True:
                     frame = await loop.run_in_executor(worker, self.read)
-                    peak = detector.update(frame, time.monotonic())
+                    data = detector.update(frame, time.monotonic())
                     if detector.history:
                         self.status = "ready"
-                    if peak is not None:
+                    if data is not None:
                         raise_incident(
-                            observation_type="surface_temperature",
-                            value=peak,
-                            unit="degC",
-                            quality={"clock_synced": False, "calibration": "unknown"},
+                            source_id=self.name,
+                            source_type="thermal",
+                            observation_type="thermal.temperature_anomaly",
+                            data=data,
                             rule_revision="thermal-human-v1",
                         )
             finally:

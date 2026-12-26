@@ -32,7 +32,7 @@ services:
           umask 077
           temp=$$(mktemp -d)
           mosquitto_ctrl dynsec init "$$temp/admin.json" manager "$$MQTT_PASSWORD"
-          sed 's|"acls":\[|"acls":[{"acltype":"publishClientSend","topic":"aerosentinel/sensors/+/acks","allow":true},|' "$$temp/admin.json" > "$$file.tmp"
+          sed 's|"acls":\[|"acls":[{"acltype":"publishClientSend","topic":"aerosentinel/sensors/+/commands","allow":true},{"acltype":"publishClientSend","topic":"aerosentinel/sensors/+/acks","allow":true},|' "$$temp/admin.json" > "$$file.tmp"
           chown 1883:1883 "$$file.tmp"
           mv "$$file.tmp" "$$file"
         fi

@@ -65,6 +65,7 @@ export function deviceAccess(client: MqttClient) {
           allow: true,
         })),
         { acltype: "subscribeLiteral", topic: base + "/acks", allow: true },
+        { acltype: "subscribeLiteral", topic: base + "/commands", allow: true },
       ],
     };
   }
