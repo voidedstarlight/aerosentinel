@@ -43,7 +43,8 @@ class Basler(Source):
                     if not result.GrabSucceeded():
                         raise RuntimeError(result.ErrorDescription)
                     image = converter.Convert(result)
-                    frame = VideoFrame.from_ndarray(image.Array, format="bgr24")
+                    flipped = image.Array[::-1].copy()
+                    frame = VideoFrame.from_ndarray(flipped, format="bgr24")
                     self.latest = (time.monotonic_ns(), frame)
                     self.status = "ready"
 
