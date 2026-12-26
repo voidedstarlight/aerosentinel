@@ -9,7 +9,7 @@ import {
   FitSensors,
   SensorLocation,
 } from "./CampusMap";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   IncidentList,
@@ -22,10 +22,12 @@ import {
 import { ArrowLeft, Menu, X, LogOut, CircleAlert } from "lucide-react";
 import { api, AccountForm, Staff, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
-import { Missions, Details, Status, Camera, Dot, Chart, Token } from "./panels";
+import { Missions, Details, Status, Camera, Dot, Token } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
+
+const SensorCharts = lazy(() => import("./SensorCharts"));
 
 function App() {
   const [user, set] = useState<Account | null>();
@@ -300,11 +302,9 @@ function Website({ user }: { user: Account }) {
                   </p>
                 )
               ) : (
-                <>
-                  <Chart title="CPU Usage" asset="cpu" />
-                  <Chart title="Memory Usage" asset="memory" />
-                  <Chart title="Load Average" asset="load" />
-                </>
+                <Suspense fallback={<p>Loading metrics…</p>}>
+                  <SensorCharts key={id} device={id} />
+                </Suspense>
               )}
               {manage && record && (
                 <Registration

@@ -132,6 +132,23 @@ export function recentMetrics(device: string, now = Date.now()) {
   if (!samples.length) history.delete(device);
   return samples;
 }
+export function metricHistory(device: string, after?: number) {
+  const end = Date.now();
+  const samples = recentMetrics(device, end);
+  // A missing cursor means the history expired or was cleared.
+  const cursor = samples.findIndex((sample) => sample.received === after);
+  return {
+    start: end - windowMs,
+    end,
+    reset: cursor < 0,
+    samples: samples.slice(cursor + 1).map(
+      ({ received, cpu_percent, memory_used_bytes, load_average }) => ({
+        received, cpu_percent, memory_used_bytes, load_average,
+      }),
+    ),
+  };
+}
+
 setInterval(() => {
   for (const device of history.keys()) recentMetrics(device);
 }, 60000).unref();
@@ -205,7 +222,7 @@ export async function ingest(topic: string, payload: Buffer) {
     const samples = recentMetrics(device);
     if ((samples.at(-1)?.received ?? 0) > sample.received) return;
     samples.push(sample);
-    if (samples.length > 1440) samples.shift();
+    if (samples.length > windowMs / 5000) samples.shift();
     history.set(device, samples);
     expire("metrics:" + device, 15000);
     sensorsChanged();

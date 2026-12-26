@@ -58,32 +58,6 @@ export function Camera({ type }: { type: string }) {
     </>
   );
 }
-export function Chart({ title, asset }: { title: string; asset: string }) {
-  const load = asset === "load";
-  return (
-    <section>
-      <h3>{title}</h3>
-      {load && <small>🟥 1 min  🟦 5 min  🟪 10 min</small>}
-      <div className={"chart " + asset}>
-        {(load ? ["minute", "five", "ten"] : [asset]).map((a) => (
-          <img alt="" key={a} src={"/assets/" + a + ".svg"} />
-        ))}
-        {(load ? ["0.3", "0.2", "0.1", "0"] : ["12", "9", "6", "3", "0"]).map(
-          (t) => (
-            <div key={t}>{t}</div>
-          ),
-        )}
-      </div>
-      <div className="times">
-        {Array.from({ length: 12 }, (_, i) => (
-          <span key={i}>
-            {12 + Math.floor(i / 6)}:{i % 6}0
-          </span>
-        ))}
-      </div>
-    </section>
-  );
-}
 export function Recording({ title, asset }: { title: string; asset: string }) {
   const [playing, set] = useState(false),
     [time, seek] = useState(0);

@@ -16,6 +16,7 @@ import {
   db,
   initialize,
   recentMetrics,
+  metricHistory,
   subscribe,
   deviceId,
   nodeSchema,
@@ -349,6 +350,13 @@ async function start() {
       }, req.sessionExpires!);
     },
   );
+  app.get("/api/sensors/:device/metrics", async (req) => {
+    const { device } = z.object({ device: deviceId }).parse(req.params);
+    const { after } = z.object({
+      after: z.coerce.number().int().nonnegative().optional(),
+    }).parse(req.query);
+    return metricHistory(device, after);
+  });
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
       SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info, sources,
