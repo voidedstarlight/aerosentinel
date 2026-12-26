@@ -57,7 +57,7 @@ services:
       PGHOST: postgres
       PGUSER: aerosentinel
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_USER: ${ADMIN_USER:-Administrator}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
       SECURE_COOKIE: ${SECURE_COOKIE:-true}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}

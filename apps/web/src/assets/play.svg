@@ -1,0 +1,17 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="34.9603" height="33.0044" viewBox="0 0 34.9603 33.0044" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Polygon 1" filter="url(#filter0_d_0_32)">
+<path d="M15.7481 9.2C16.5179 7.86667 18.4424 7.86667 19.2122 9.2L26.4894 21.8044C27.2592 23.1378 26.2969 24.8044 24.7573 24.8044H10.203C8.66338 24.8044 7.70113 23.1378 8.47093 21.8044L15.7481 9.2Z" fill="white"/>
+</g>
+<defs>
+<filter id="filter0_d_0_32" x="2.38419e-07" y="0" width="34.9603" height="33.0044" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="4.1"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.57 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_32"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_32" result="shape"/>
+</filter>
+</defs>
+</svg>

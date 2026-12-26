@@ -11,9 +11,18 @@ import serve from "@fastify/static";
 import { randomBytes, createHash, X509Certificate } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
-import { db, initialize, subscribe, updates, deviceId, nodeSchema, identifier } from "./store";
+import {
+  db,
+  initialize,
+  subscribe,
+  updates,
+  deviceId,
+  nodeSchema,
+  identifier,
+} from "./store";
 
-type User = { username: string; admin: boolean };
+const roles = z.enum(["administrator", "maintenance", "reviewer"]);
+type User = { role: z.infer<typeof roles>; username: string; admin: boolean };
 declare module "fastify" {
   interface FastifyRequest {
     user: User;
@@ -28,11 +37,13 @@ const credentials = z.object({
     .min(12)
     .refine((s) => Buffer.byteLength(s) <= 72 && !s.includes("\0")),
 });
-async function addUser(data: unknown, admin = false) {
-  const { username, password } = credentials.parse(data);
+async function addUser(data: unknown) {
+  const { username, password, role } = credentials
+    .extend({ role: roles })
+    .parse(data);
   return db.query(
-    `INSERT INTO users VALUES ($1,crypt($2,gen_salt('bf',12)),$3) ON CONFLICT DO NOTHING`,
-    [username, password, admin],
+    `INSERT INTO users(username,password_hash,admin,role) VALUES ($1,crypt($2,gen_salt('bf',12)),$3,$4) ON CONFLICT DO NOTHING`,
+    [username, password, role === "administrator", role],
   );
 }
 
@@ -40,13 +51,11 @@ async function start() {
   await initialize();
   await db.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
   if (!(await db.query("SELECT 1 FROM users WHERE admin")).rowCount)
-    await addUser(
-      {
-        username: process.env.ADMIN_USER || "admin",
-        password: process.env.ADMIN_PASSWORD,
-      },
-      true,
-    );
+    await addUser({
+      username: process.env.ADMIN_USER || "Administrator",
+      role: "administrator",
+      password: process.env.ADMIN_PASSWORD,
+    });
 
   const broker = subscribe();
   const devices = deviceAccess(broker);
@@ -90,14 +99,26 @@ async function start() {
     res.header("Cache-Control", "no-store");
     if (req.method !== "GET" && req.headers["x-aerosentinel"] !== "1")
       return res.code(403).send({ error: "Missing request header" });
-    if (["/api/login", "/api/enroll", "/api/ground-enroll", "/api/ground/socket"].includes(req.routeOptions.url)) return;
+    if (
+      [
+        "/api/login",
+        "/api/enroll",
+        "/api/ground-enroll",
+        "/api/ground/socket",
+      ].includes(req.routeOptions.url)
+    )
+      return;
     const { rows } = await db.query(
-      `SELECT username,admin,expires FROM sessions JOIN users USING(username)
+      `SELECT username,role,admin,expires FROM sessions JOIN users USING(username)
       WHERE digest=$1 AND expires>now()`,
       [digest(req.cookies.session)],
     );
     if (!rows.length) return res.code(401).send({ error: "Sign in required" });
-    req.user = { username: rows[0].username, admin: rows[0].admin };
+    req.user = {
+      username: rows[0].username,
+      role: rows[0].role,
+      admin: rows[0].admin,
+    };
     req.sessionExpires = rows[0].expires;
   });
   app.post(
@@ -106,7 +127,7 @@ async function start() {
     async (req, res) => {
       const { username, password } = credentials.parse(req.body);
       const { rows } = await db.query(
-        "SELECT username,admin FROM users WHERE username=$1 AND password_hash=crypt($2,password_hash)",
+        "UPDATE users SET last_login=now() WHERE username=$1 AND password_hash=crypt($2,password_hash) RETURNING username,role,admin",
         [username, password],
       );
       if (!rows.length)
@@ -132,6 +153,36 @@ async function start() {
       digest(req.cookies.session),
     ]);
     res.clearCookie("session", { path: "/" });
+    return {};
+  });
+  app.get("/api/session", (req) => req.user);
+  app.get("/api/users", async (req) => {
+    const fields =
+      req.user.role === "reviewer"
+        ? "username,role"
+        : "username,role,last_login";
+    return (await db.query(`SELECT ${fields} FROM users ORDER BY username`))
+      .rows;
+  });
+  app.patch("/api/users/:username", async (req, res) => {
+    if (!req.user.admin)
+      return res.code(403).send({ error: "Administrator required" });
+    const { username } = z.object({ username: identifier }).parse(req.params);
+    const { role, password } = z
+      .object({ role: roles, password: credentials.shape.password.optional() })
+      .parse(req.body);
+    if (username === req.user.username && role !== "administrator")
+      return res.code(400).send({ error: "Cannot demote yourself" });
+    const updated = await db.query(
+      `WITH changed AS (
+      UPDATE users SET role=$2,admin=($2='administrator'),
+      password_hash=coalesce(crypt($3,gen_salt('bf',12)),password_hash)
+      WHERE username=$1 RETURNING username
+    ), revoked AS (DELETE FROM sessions WHERE username IN (SELECT username FROM changed))
+    SELECT username FROM changed`,
+      [username, role, password],
+    );
+    if (!updated.rowCount) return res.code(404).send({ error: "Unknown user" });
     return {};
   });
   app.post("/api/users", async (req, res) => {
@@ -160,8 +211,8 @@ async function start() {
     },
   );
   app.post("/api/nodes/:device/:action", async (req, res) => {
-    if (!req.user.admin)
-      return res.code(403).send({ error: "Administrator required" });
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
     const { device, action } = z
       .object({
         device: deviceId,
@@ -172,8 +223,8 @@ async function start() {
     return { token: token && pin + "." + token };
   });
   app.put("/api/nodes", async (req, res) => {
-    if (!req.user.admin)
-      return res.code(403).send({ error: "Administrator required" });
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
     const node = nodeSchema.parse(req.body);
     await db.query(
       `INSERT INTO nodes(device_id,zone_id,ip) VALUES ($1,$2,$3)
@@ -183,7 +234,10 @@ async function start() {
     return {};
   });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
-  const feeds = new Map<string, { socket: WebSocket; status: FeedStatus; updatedAt: string }>();
+  const feeds = new Map<
+    string,
+    { socket: WebSocket; status: FeedStatus; updatedAt: string }
+  >();
   async function dashboard(user: User) {
     const nodes = await db.query(
       "SELECT device_id,zone_id,sources,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
@@ -192,17 +246,22 @@ async function start() {
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
       (SELECT json_agg(r ORDER BY r.id DESC) FROM revisions r WHERE incident_id=i.id) history
       FROM incidents i ORDER BY id DESC LIMIT 100`);
-    const groundStations = user.admin
-      ? (await db.query(
-          `SELECT station_id, password_hash IS NOT NULL AS enrolled, enrollment_expires
+    const groundStations =
+      user.role !== "reviewer"
+        ? (
+            await db.query(
+              `SELECT station_id, password_hash IS NOT NULL AS enrolled, enrollment_expires
            FROM ground_stations ORDER BY station_id`,
-        )).rows
-      : [];
+            )
+          ).rows
+        : [];
     return {
       groundStations,
       user,
       feeds: [...feeds.entries()].map(([station, { status, updatedAt }]) => ({
-        station, status, updatedAt,
+        station,
+        status,
+        updatedAt,
       })),
       connected: broker.connected,
       groundPath,
@@ -216,8 +275,9 @@ async function start() {
   async function sendDashboard(socket: WebSocket, session: string) {
     try {
       const { rows } = await db.query(
-        `SELECT username,admin FROM sessions JOIN users USING(username)
-         WHERE digest=$1 AND expires>now()`, [session],
+        `SELECT username,role,admin FROM sessions JOIN users USING(username)
+         WHERE digest=$1 AND expires>now()`,
+        [session],
       );
       if (!rows.length) {
         socket.close(1008, "Sign in required");
@@ -239,9 +299,14 @@ async function start() {
     for (const refresh of viewers.values()) refresh();
   }
   updates.on("change", broadcast);
-  for (const event of ["connect", "close"] as const) broker.on(event, () => updates.emit("change"));
+  for (const event of ["connect", "close"] as const)
+    broker.on(event, () => updates.emit("change"));
   app.addHook("onResponse", async (req, res) => {
-    if (req.method !== "GET" && req.url.startsWith("/api/") && res.statusCode < 300) {
+    if (
+      req.method !== "GET" &&
+      req.url.startsWith("/api/") &&
+      res.statusCode < 300
+    ) {
       if (req.routeOptions.url === "/api/ground-stations/:station/revoke") {
         const { station } = req.params as { station: string };
         feeds.get("station-" + station)?.socket.close(1008, "Station revoked");
@@ -249,82 +314,110 @@ async function start() {
       updates.emit("change");
     }
   });
-  app.get("/api/dashboard/socket", {
-    websocket: true,
-    preValidation: async (req, res) => {
-      if (req.headers.origin !== "https://" + req.headers.host) return res.code(403).send();
+  app.get(
+    "/api/dashboard/socket",
+    {
+      websocket: true,
+      preValidation: async (req, res) => {
+        if (req.headers.origin !== "https://" + req.headers.host)
+          return res.code(403).send();
+      },
     },
-  }, (socket, req) => {
-    const session = digest(req.cookies.session);
-    let queued = false;
-    let sending = false;
-    async function refresh() {
-      queued = true;
-      if (sending) return;
-      sending = true;
-      while (queued && socket.readyState === socket.OPEN) {
-        queued = false;
-        await sendDashboard(socket, session);
+    (socket, req) => {
+      const session = digest(req.cookies.session);
+      let queued = false;
+      let sending = false;
+      async function refresh() {
+        queued = true;
+        if (sending) return;
+        sending = true;
+        while (queued && socket.readyState === socket.OPEN) {
+          queued = false;
+          await sendDashboard(socket, session);
+        }
+        sending = false;
       }
-      sending = false;
-    }
-    viewers.set(socket, refresh);
-    const expiry = setTimeout(() => socket.close(1008, "Sign in required"),
-      Math.max(0, (req.sessionExpires?.getTime() ?? 0) - Date.now()));
-    socket.on("close", () => {
-      clearTimeout(expiry);
-      viewers.delete(socket);
-    });
-    socket.on("error", () => socket.terminate());
-    void refresh();
-  });
-
-  app.get("/api/ground/socket", {
-    websocket: true,
-    preValidation: async (req, res) => {
-      const match = /^Basic ([A-Za-z0-9+/=]+)$/.exec(req.headers.authorization ?? "");
-      const credentials = match && /^([^:]+):(.+)$/.exec(Buffer.from(match[1], "base64").toString());
-      if (!credentials) return res.code(401).send();
-      const [, user, password] = credentials;
-      if (!(await authenticateStation(user, password))) return res.code(401).send();
-      req.user = { username: user, admin: false };
+      viewers.set(socket, refresh);
+      const expiry = setTimeout(
+        () => socket.close(1008, "Sign in required"),
+        Math.max(0, (req.sessionExpires?.getTime() ?? 0) - Date.now()),
+      );
+      socket.on("close", () => {
+        clearTimeout(expiry);
+        viewers.delete(socket);
+      });
+      socket.on("error", () => socket.terminate());
+      void refresh();
     },
-  }, (socket, req) => {
-    const station = req.user.username;
-    const previous = feeds.get(station);
-    if (previous) previous.socket.close(1000, "Replaced");
-    const entry = { socket, status: "off" as FeedStatus, updatedAt: new Date().toISOString() };
-    feeds.set(station, entry);
-    let timeout: ReturnType<typeof setTimeout>;
-    const arm = () => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => socket.terminate(), 45_000);
-      timeout.unref();
-    };
-    arm();
-    updates.emit("change");
-    socket.on("message", (payload) => {
-      let message: unknown;
-      try { message = JSON.parse(payload.toString()); }
-      catch { return socket.close(1008, "Invalid feed report"); }
-      const report = z.object({ status: z.enum(["off", "starting", "live", "interrupted"]) }).safeParse(message);
-      if (!report.success) return socket.close(1008, "Invalid feed report");
+  );
+
+  app.get(
+    "/api/ground/socket",
+    {
+      websocket: true,
+      preValidation: async (req, res) => {
+        const match = /^Basic ([A-Za-z0-9+/=]+)$/.exec(
+          req.headers.authorization ?? "",
+        );
+        const credentials =
+          match &&
+          /^([^:]+):(.+)$/.exec(Buffer.from(match[1], "base64").toString());
+        if (!credentials) return res.code(401).send();
+        const [, user, password] = credentials;
+        if (!(await authenticateStation(user, password)))
+          return res.code(401).send();
+        req.user = { username: user, role: "reviewer", admin: false };
+      },
+    },
+    (socket, req) => {
+      const station = req.user.username;
+      const previous = feeds.get(station);
+      if (previous) previous.socket.close(1000, "Replaced");
+      const entry = {
+        socket,
+        status: "off" as FeedStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      feeds.set(station, entry);
+      let timeout: ReturnType<typeof setTimeout>;
+      const arm = () => {
+        clearTimeout(timeout);
+        timeout = setTimeout(() => socket.terminate(), 45_000);
+        timeout.unref();
+      };
       arm();
-      if (entry.status === report.data.status) return;
-      entry.status = report.data.status;
-      entry.updatedAt = new Date().toISOString();
       updates.emit("change");
-    });
-    socket.on("error", () => socket.terminate());
-    socket.on("close", () => {
-      clearTimeout(timeout);
-      if (feeds.get(station) !== entry) return;
-      feeds.delete(station);
-      updates.emit("change");
-    });
-  });
+      socket.on("message", (payload) => {
+        let message: unknown;
+        try {
+          message = JSON.parse(payload.toString());
+        } catch {
+          return socket.close(1008, "Invalid feed report");
+        }
+        const report = z
+          .object({
+            status: z.enum(["off", "starting", "live", "interrupted"]),
+          })
+          .safeParse(message);
+        if (!report.success) return socket.close(1008, "Invalid feed report");
+        arm();
+        if (entry.status === report.data.status) return;
+        entry.status = report.data.status;
+        entry.updatedAt = new Date().toISOString();
+        updates.emit("change");
+      });
+      socket.on("error", () => socket.terminate());
+      socket.on("close", () => {
+        clearTimeout(timeout);
+        if (feeds.get(station) !== entry) return;
+        feeds.delete(station);
+        updates.emit("change");
+      });
+    },
+  );
   const heartbeat = setInterval(() => {
-    for (const socket of viewers.keys()) if (socket.readyState === socket.OPEN) socket.ping();
+    for (const socket of viewers.keys())
+      if (socket.readyState === socket.OPEN) socket.ping();
   }, 20_000);
   heartbeat.unref();
 
@@ -338,6 +431,8 @@ async function start() {
         note: z.string().trim().min(1).max(2000),
       })
       .parse(req.body);
+    if (status === "Closed" && req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
     const result = await db.query(
       `WITH changed AS (
       UPDATE incidents SET status=$1 WHERE id=$2 AND status!='Closed' RETURNING id)

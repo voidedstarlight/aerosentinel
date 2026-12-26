@@ -5,6 +5,7 @@
     "build": "tsc --noEmit && rspack build"
   },
   "dependencies": {
+    "@fontsource-variable/geologica": "^6.0.0",
     "lucide-react": "^0.545.0",
     "react": "^19",
     "react-dom": "^19"

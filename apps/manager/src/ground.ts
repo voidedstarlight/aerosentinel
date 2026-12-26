@@ -14,8 +14,8 @@ function matches(password: string, expected?: string) {
 
 export function groundAccess(app: FastifyInstance, pin: string, streamId: string) {
   app.post("/api/ground-stations", async (req, res) => {
-    if (!req.user.admin)
-      return res.code(403).send({ error: "Administrator required" });
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
     const { station_id } = z.object({ station_id: identifier }).parse(req.body);
     const token = secret();
     const { rows } = await db.query(

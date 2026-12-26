@@ -1,5 +1,5 @@
 const path = require("node:path");
-const { HtmlRspackPlugin } = require("@rspack/core");
+const { HtmlRspackPlugin, CopyRspackPlugin } = require("@rspack/core");
 const pages = require("./src/pages.json");
 
 module.exports = {
@@ -17,6 +17,11 @@ module.exports = {
   module: {
     rules: [
       {
+        test: /\.(svg|png)$/,
+        type: "asset/resource",
+        generator: { filename: "assets/[name][ext]" },
+      },
+      {
         test: /\.tsx?$/,
         loader: "builtin:swc-loader",
         options: {
@@ -31,6 +36,7 @@ module.exports = {
     ],
   },
   plugins: [
+    new CopyRspackPlugin({ patterns: [{ from: "src/assets", to: "assets" }] }),
     new HtmlRspackPlugin({ template: "./index.html" }),
     ...Object.keys(pages).map(
       (page) =>

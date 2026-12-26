@@ -80,7 +80,7 @@ if [[ $app == manager ]]; then
     fi
     db=$(openssl rand -hex 32)
     admin=$(openssl rand -hex 32)
-    printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=admin\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
+    printf 'POSTGRES_PASSWORD=%s\nADMIN_PASSWORD=%s\nADMIN_USER=Administrator\nMQTT_PORT=8883\nSECURE_COOKIE=true\n' "$db" "$admin" > "$envfile"
   fi
   echo "MANAGER_VERSION=$version" >> "$envfile"
   echo "MEDIA_HOST=$host" >> "$envfile"

@@ -1,0 +1,22 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="112.4" height="112.4" viewBox="0 0 112.4 112.4" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="nav">
+<g id="Rectangle 1" filter="url(#filter0_d_0_11)">
+<path d="M21.2 41.2C21.2 30.1543 30.1543 21.2 41.2 21.2H71.2C82.2457 21.2 91.2 30.1543 91.2 41.2V71.2C91.2 82.2457 82.2457 91.2 71.2 91.2H41.2C30.1543 91.2 21.2 82.2457 21.2 71.2V41.2Z" fill="#CFE7F7"/>
+</g>
+<g id="Menu">
+<path id="Icon" d="M41.95 58.2H70.45M41.95 47.2H70.45M41.95 69.2H70.45" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke="#041E2F"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_d_0_11" x="0" y="0" width="112.4" height="112.4" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="10.6"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.11 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_11"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_11" result="shape"/>
+</filter>
+</defs>
+</svg>

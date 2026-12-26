@@ -1,7 +1,6 @@
 {
   "incidents": "Incidents",
-  "edge-nodes": "Edge nodes",
+  "sensors": "Sensors",
   "drone": "Drone",
-  "ground-stations": "Ground stations",
   "staff": "Staff"
 }

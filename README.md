@@ -290,30 +290,31 @@ Start the stack with Docker Compose v2.
 docker compose --env-file .env -f deploy/local/compose.yaml up --build -d
 ```
 
-Visit [the manager](https://127.0.0.1:1833) and sign in as `admin` with the
+Visit [the manager](https://127.0.0.1:1833) and sign in as `Administrator` with the
 generated `ADMIN_PASSWORD`. The demo includes PostgreSQL, Mosquitto with
 local demo credentials and server certificates, and the mock sensor. It uses separate
 volumes from the deployment and standalone sensor demo.
 
-1. In **Edge nodes**, add device `pi07`, zone `east-yard`, and a test IP such
-   as `192.0.2.7`. Use **Edit** to update an IPv4 or IPv6 address or zone.
-   The address is inventory data. The node publishes through the broker and
-   the registry does not change Pi network settings.
-2. Open **Incidents**. The mock source samples every 30 seconds. Unregistered
-   observations stay on the sensor until retried. The latest 100 cases refresh
-   every five seconds. Each distinct event creates a case. Reviews record the
-   user, time, status and note. Closing a case prevents further edits.
-3. Use **Staff** to create individual reviewer accounts. All reviewers share
-   the case queue and can see the node list. Only admins can register nodes
-   and create accounts. Passwords require at least 12 characters and at most
-   72 bytes. PostgreSQL pgcrypto handles password verification. Session tokens
-   expire after eight hours and only their digests are stored.
-4. To test replay and asset references after registering pi07, run the following
-   command. It adds a synthetic case to the demo. Stop the stack with the second
-   command. Named volumes persist.
+The redesigned website uses PostgreSQL for sign-in and staff management.
+All other views use local examples. Refreshing resets operational changes.
+The deployment instructions above for live device and feed controls describe
+the earlier interface. See [the integration checklist](apps/web/TODO.md).
+
+Open **Staff** to add accounts or edit roles and passwords. Usernames can
+contain letters, numbers, underscores and hyphens. Passwords require at least
+12 characters and at most 72 bytes. Sessions expire after eight hours.
+Changing a role or password invalidates that account's sessions.
+
+Administrators have full access. Maintenance can view login dates, manage
+devices and resolve incidents, but cannot edit accounts or delete devices.
+Reviewers can view staff without login dates, comment and change incident
+priority. They cannot manage devices or close or reopen incidents.
+Existing non-administrators migrate to reviewer. Existing installations
+retain their original administrator username and password.
+
+Stop the stack while preserving its volumes with
 
 ```sh
-docker compose --env-file .env -f deploy/local/compose.yaml exec -T manager node < apps/manager/tests/integration.cjs
 docker compose --env-file .env -f deploy/local/compose.yaml down
 ```
 
