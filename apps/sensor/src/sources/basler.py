@@ -12,11 +12,19 @@ class Basler(Source):
     status = "starting"
 
     def is_installed(self):
-        from pypylon import pylon
+        from pypylon import genicam, pylon
         self.factory = pylon.TlFactory.GetInstance()
         self.usb = next((d for d in self.factory.EnumerateDevices()
                          if d.GetDeviceClass() == "BaslerUsb"), None)
-        return self.usb is not None
+        if self.usb is None:
+            return False
+        try:
+            model = self.usb.GetModelName()
+            if model:
+                self.description = f"Basler {model}"
+        except genicam.GenericException as error:
+            logging.warning("Cannot read Basler model: %s", error)
+        return True
 
     def capture(self, stop):
         from pypylon import pylon

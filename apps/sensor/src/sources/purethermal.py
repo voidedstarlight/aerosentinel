@@ -1,9 +1,12 @@
 """Radiometric Lepton 3.5, TLinear output in hundredths of a kelvin."""
 
+import array
 import asyncio
+import fcntl
 import logging
 import os
 import re
+import struct
 import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -13,6 +16,25 @@ import cv2
 import numpy as np
 
 from . import Source
+
+
+LEPTON_MODELS = {
+    "500-0763-01": "FLIR Lepton 2.5",
+    "500-0771-01": "FLIR Lepton 3.5",
+    "500-0758-03": "FLIR Lepton 3.1R",
+    "500-1387-00": "FLIR Lepton UW"
+}
+
+
+def flir_part_number(device):
+    # PureThermal OEM extension unit 4, selector 8, UVC_GET_CUR.
+    data = array.array("B", bytes(32))
+    query = struct.pack("@BBBHP", 4, 8, 0x81, len(data), data.buffer_info()[0])
+    # Linux UVCIOC_CTRL_QUERY = _IOWR('u', 0x21, struct uvc_xu_control_query).
+    request = 0xC0007521 | (len(query) << 16)
+    with device.open("rb", buffering=0) as camera:
+        fcntl.ioctl(camera, request, query)
+    return data.tobytes().split(b"\0", 1)[0].decode("ascii").strip()
 
 
 def discover(directory):
@@ -77,7 +99,15 @@ class PureThermal(Source):
         self.device = discover(directory)
 
     def is_installed(self):
-        return self.device is not None
+        if self.device is None:
+            return False
+        try:
+            part = flir_part_number(self.device)
+            if part:
+                self.description = LEPTON_MODELS.get(part, f"FLIR {part}")
+        except (OSError, UnicodeDecodeError) as error:
+            logging.warning("Cannot read FLIR part number: %s", error)
+        return True
 
     def read(self):
         ok, frame = self.camera.read()
