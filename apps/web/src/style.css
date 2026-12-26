@@ -856,3 +856,17 @@ dialog.connect-sensor {
 .location-heading button {
   flex-shrink: 0;
 }
+.sensor-incidents {
+  list-style: none;
+  padding: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+.sensor-stream {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 0.7rem;
+  background: black;
+}

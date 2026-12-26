@@ -1,3 +1,4 @@
+import type { NodeInfo } from "@aerosentinel/types";
 import { LocationPicker } from "./CampusMap";
 import { api } from "./accounts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -180,7 +181,17 @@ type IncidentRecord = {
   artifacts: number;
 };
 
-export function IncidentList() {
+function incidentTitle(type: string) {
+  return ({
+    "thermal.temperature_anomaly": "Temperature anomaly",
+    "visible.person_detected": "Person detected",
+    "visible.large_motion": "Large movement",
+    "audio.level_anomaly": "Sound level anomaly",
+  } as Record<string, string>)[type] ?? type;
+}
+
+export function IncidentList({ device }: { device?: string }) {
+  const path = device ? "incidents?device=" + encodeURIComponent(device) : "incidents";
   const [cases, setCases] = useState<IncidentRecord[]>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -188,7 +199,7 @@ export function IncidentList() {
     let timer: number;
     async function refresh() {
       try {
-        const records = await api("incidents");
+        const records = await api(path);
         if (!stopped) {
           setCases(records);
           setFailed(false);
@@ -204,12 +215,33 @@ export function IncidentList() {
       stopped = true;
       clearTimeout(timer);
     };
-  }, []);
+  }, [path]);
   if (!cases)
     return (
       <p role="status">
         {failed ? "Unable to load incidents. Retrying…" : "Loading incidents…"}
       </p>
+    );
+  if (device)
+    return (
+      <>
+        {failed && <p role="status">Refresh failed. Showing last known data.</p>}
+        {cases.length === 0 ? (
+          <p className="muted">No incidents recorded for this sensor.</p>
+        ) : (
+          <ul className="sensor-incidents">
+            {cases.map((c) => (
+              <li key={c.id} className="case">
+                #{c.id} {incidentTitle(c.type)}
+                <span>
+                  <b className={c.status === "Closed" ? "ok" : "hot"}>{c.status}</b>
+                  {" · "}{new Date(c.observed_at).toLocaleString()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
     );
   const open = cases.filter((c) => c.status !== "Closed").length;
   return (
@@ -240,12 +272,7 @@ export function IncidentList() {
         "Media",
       ]}
       rows={cases.map((c) => {
-        const title = ({
-          "thermal.temperature_anomaly": "Temperature anomaly",
-          "visible.person_detected": "Person detected",
-          "visible.large_motion": "Large movement",
-          "audio.level_anomaly": "Sound level anomaly",
-        } as Record<string, string>)[c.type] ?? c.type;
+        const title = incidentTitle(c.type);
         return {
           id: c.id,
           filters: {
@@ -272,7 +299,7 @@ export function IncidentList() {
     />
   );
 }
-type SensorRecord = {
+export type SensorRecord = Pick<NodeInfo, "sources"> & {
   device_id: string;
   zone_id: string;
   ip: string;
@@ -283,7 +310,7 @@ type SensorRecord = {
   online: boolean;
   incidents: number[];
   system_info: {
-    sources: { description: string }[];
+    sources: { name: string; description: string }[];
     version: string;
     memory_total_bytes: number | null;
     cpu_count: number | null;

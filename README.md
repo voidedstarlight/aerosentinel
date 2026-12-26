@@ -22,7 +22,7 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-manager.sh 192.168.1.100
 ```
 
-The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Sensor charts, map locations, incident previews and camera streams still use [mock data](apps/web/TODO.md).
+The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Opening a sensor starts muted live video for each online, ready camera advertised as streamable. Leaving the page stops lease renewals. Sensor charts, incident previews and drone camera previews still use [mock data](apps/web/TODO.md).
 
 ### 2. Issue device enrollment credentials
 

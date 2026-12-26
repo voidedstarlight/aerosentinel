@@ -21,7 +21,7 @@ module.exports = {
     historyApiFallback: true,
     proxy: [
       {
-        context: ["/api", "/mqtt-ca.crt"],
+        context: ["/api", "/media/view/", "/mqtt-ca.crt"],
         target: "https://127.0.0.1:1833",
         secure: false, // Local generated certificate only.
         ws: true,

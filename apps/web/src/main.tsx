@@ -1,3 +1,4 @@
+import { SensorCameras } from "./SensorCameras";
 import {
   CampusMap,
   DronePin,
@@ -344,9 +345,12 @@ function Website({ user }: { user: Account }) {
               {!pending && (
                 <>
                   <h2>Incidents on this sensor</h2>
-                  {list(cases.filter((c) => c.sensor === id))}
-                  <Camera type="Vision" />
-                  <Camera type="Thermal" />
+                  {record ? (
+                    <IncidentList key={id} device={id} />
+                  ) : (
+                    list(cases.filter((c) => c.sensor === id))
+                  )}
+                  {record && <SensorCameras sensor={record} />}
                 </>
               )}
             </div>

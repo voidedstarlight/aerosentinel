@@ -2,7 +2,7 @@
 
 The incidents list, sensor inventory and enrollment, sign-in, session checks, sign-out and Staff accounts use the
 manager API. Mock operational changes live in React state and reset on reload.
-All previews are simulations. No controls command hardware.
+Opening an enrolled sensor starts live playback for its ready, streamable sources. Drone and incident previews remain simulations.
 
 ## Map and navigation
 - [ ] Replace the exported campus image with a georeferenced map, configurable bounds, attribution, zoom and pan.
@@ -17,11 +17,12 @@ All previews are simulations. No controls command hardware.
 - [ ] Replace thermal, loiter and FPV stills, simulated playback clock, seek bar and PNG downloads with authorized recordings, duration and export. Show missing, stale and incomplete media.
 
 ## Sensors
-- [ ] Load archived state, coordinates and related incidents on the sensor detail page.
+- [ ] Load archived state and coordinates on the sensor detail page.
 - [ ] Add credential revocation controls for enrolled sensors.
 - [ ] Persist sensor archival and restoration.
 - [ ] Replace static CPU, memory and 1/5/10-minute load charts with time series and explicit units.
-- [ ] Replace vision and thermal preview stills with stream leases, error states and freshness checks.
+- [x] Automatically request and renew a stream lease per ready, streamable source on the sensor page.
+- [ ] Detect stale video frames independently of lease status.
 
 ## Drone and ground station
 - [ ] Derive registration, standby and mission views from station and aircraft state. Remove the preview toggle.

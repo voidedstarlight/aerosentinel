@@ -333,7 +333,7 @@ async function start() {
   }
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
-      SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info,
+      SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info, sources,
         COALESCE(last_seen > now() - interval '90 seconds', false) AS recent,
         ARRAY(SELECT id FROM incidents i WHERE i.device_id=n.device_id
               AND status <> 'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'
@@ -352,7 +352,8 @@ async function start() {
       return { ...node, online, metrics };
     });
   });
-  app.get("/api/incidents", async () => {
+  app.get("/api/incidents", async (req) => {
+    const { device } = z.object({ device: deviceId.optional() }).parse(req.query);
     const { rows } = await db.query(`
       SELECT i.id, COALESCE(i.device_id, 'Deleted sensor') AS device_id, i.status,
              i.observation->>'observed_at' AS observed_at,
@@ -363,7 +364,8 @@ async function start() {
              (SELECT count(*)::integer FROM assets WHERE incident_id=i.id) AS artifacts
       FROM incidents i
       WHERE i.observation->>'mock' IS DISTINCT FROM 'true'
-      ORDER BY i.id DESC`);
+        AND ($1::text IS NULL OR i.device_id = $1)
+      ORDER BY i.id DESC`, [device ?? null]);
     return rows;
   });
   app.get("/api/dashboard", (req) => dashboard(req.user));
