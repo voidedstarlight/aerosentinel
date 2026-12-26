@@ -1,3 +1,4 @@
+-- Initialisation sequence
 CREATE TABLE IF NOT EXISTS users (
       username text PRIMARY KEY, password_hash text NOT NULL, admin boolean NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
@@ -27,15 +28,4 @@ CREATE TABLE IF NOT EXISTS ground_stations (
       password_hash text);
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS sources jsonb NOT NULL DEFAULT '[]';
 
--- Preserve existing administrators and give legacy staff least privilege.
-ALTER TABLE users ADD COLUMN IF NOT EXISTS role text;
-UPDATE users SET role = CASE WHEN admin THEN 'administrator' ELSE 'reviewer' END WHERE role IS NULL;
-ALTER TABLE users ALTER COLUMN role SET NOT NULL;
-ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login timestamptz;
-DO $$ BEGIN
-  ALTER TABLE users ADD CONSTRAINT account_role CHECK (
-    role IN ('administrator','maintenance','reviewer') AND admin = (role='administrator'));
-EXCEPTION WHEN duplicate_object THEN NULL;
-END $$;
-
-ALTER TABLE nodes ADD COLUMN IF NOT EXISTS system_info jsonb;
+-- Add migrations below
