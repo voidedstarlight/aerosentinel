@@ -37,3 +37,5 @@ DO $$ BEGIN
     role IN ('administrator','maintenance','reviewer') AND admin = (role='administrator'));
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
+
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS system_info jsonb;

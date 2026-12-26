@@ -5,7 +5,6 @@ import { IncidentList, SensorList } from "./inventory";
 import { Menu, X, LogOut, CircleAlert } from "lucide-react";
 import { api, AccountForm, Staff, type Account } from "./accounts";
 import {
-  makeSensor,
   incidents,
   sensors,
   type Incident,
@@ -209,30 +208,7 @@ function Website({ user }: { user: Account }) {
           </div>
         );
       }
-      return (
-        <SensorList cases={cases} devices={devices} go={go}>
-          {manage && (
-            <button
-              onClick={() => {
-                const key = prompt("Sensor ID")?.trim();
-                if (!key) return;
-                if (
-                  !/^[\w-]{1,64}$/.test(key) ||
-                  devices.some((d) => d.id === key) ||
-                  cases.some((c) => c.sensor === key)
-                )
-                  return alert(
-                    "Enter a unique sensor ID using letters, numbers, _ or -",
-                  );
-                const area = prompt("Area name")?.trim();
-                if (area) setDevices([...devices, makeSensor(key, area)]);
-              }}
-            >
-              + Connect sensor
-            </button>
-          )}
-        </SensorList>
-      );
+      return <SensorList manage={manage} go={go} />;
     }
     const flight = cases.find((c) => c.id === 85)!;
     const origin = devices.find((d) => d.id === flight.sensor);

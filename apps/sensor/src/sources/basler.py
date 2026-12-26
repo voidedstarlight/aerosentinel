@@ -6,6 +6,7 @@ from . import Source
 
 
 class Basler(Source):
+    description = "Basler camera"
     name = "basler"
     streamable = True
     status = "starting"

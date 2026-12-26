@@ -12,6 +12,7 @@ WORKDIR /app
 COPY packages/media/whip.py ./
 COPY --from=wheels /deps/ /usr/local/lib/python3.12/site-packages/
 COPY --from=wheels --chown=1000:1000 /data /data
+COPY apps/sensor/package.json ./
 COPY apps/sensor/src/ ./
 EXPOSE 1832
 USER 1000:1000

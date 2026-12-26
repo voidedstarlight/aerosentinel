@@ -87,6 +87,16 @@
           "allow": true
         },
         {
+          "acltype": "publishClientSend",
+          "topic": "aerosentinel/sensors/pi07/info",
+          "allow": true
+        },
+        {
+          "acltype": "publishClientSend",
+          "topic": "aerosentinel/sensors/pi07/metrics",
+          "allow": true
+        },
+        {
           "acltype": "subscribeLiteral",
           "topic": "aerosentinel/sensors/pi07/acks",
           "allow": true

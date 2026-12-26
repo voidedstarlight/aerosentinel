@@ -41,10 +41,57 @@ export const healthSchema = z.object({
   device_id: identifier,
   observed_at: z.iso.datetime(),
   pending: z.number().int().nonnegative(),
-  sources: z.array(sourceSchema).max(64).optional(),
   mqtt_connected: z.boolean().optional(),
-  mock: z.boolean().optional(),
 });
+const run = { device_id: identifier, run_id: z.uuid() };
+const bytes = z.int().nonnegative();
+export const infoSchema = z.object({
+  ...run,
+  started_at: z.iso.datetime(),
+  version: z.string().min(1).max(128),
+  cpu_count: z.int().positive().nullable(),
+  memory_total_bytes: bytes,
+  sources: z
+    .array(
+      z.object({
+        name: identifier,
+        description: z.string().min(1).max(128),
+      }),
+    )
+    .max(64),
+});
+const load = z.number().nonnegative();
+export const metricsSchema = z.object({
+  ...run,
+  observed_at: z.iso.datetime(),
+  cpu_percent: z.number().min(0).max(100),
+  memory_used_bytes: bytes,
+  memory_available_bytes: bytes,
+  load_average: z.array(load).length(3),
+  host_uptime_seconds: z.int().nonnegative(),
+  sources: z.array(sourceSchema).max(64),
+});
+
+type Sample = z.infer<typeof metricsSchema> & { received: number };
+const history = new Map<string, Sample[]>();
+const windowMs = 2 * 60 * 60 * 1000;
+
+export function recentMetrics(device: string, now = Date.now()) {
+  const samples = history.get(device);
+  if (!samples) return [];
+  while (samples.length && samples[0].received <= now - windowMs)
+    samples.shift();
+  if (!samples.length) history.delete(device);
+  return samples;
+}
+setInterval(() => {
+  for (const device of history.keys()) recentMetrics(device);
+}, 60000).unref();
+
+export function clearMetrics(device: string) {
+  history.delete(device);
+}
+
 export const acknowledgmentSchema = z.object({
   device_id: identifier,
   event_id: identifier,
@@ -61,14 +108,47 @@ export async function ingest(topic: string, payload: Buffer) {
   const [, , device, kind] = topic.split("/");
   const body = JSON.parse(payload.toString());
   if (body.device_id !== device) throw Error("Topic mismatch");
-  if (kind === "health") {
-    const health = healthSchema.parse(body);
+  if (kind === "info") {
+    const info = infoSchema.parse(body);
     await db.query(
-      "UPDATE nodes SET last_seen=now(), pending=$1, sources=$3 WHERE device_id=$2 AND enabled",
-      [health.pending, device, JSON.stringify(health.sources ?? [])],
+      `UPDATE nodes SET system_info=$2, sources='[]'
+       WHERE device_id=$1 AND enabled AND
+       (system_info IS NULL OR (system_info->>'started_at')::timestamptz < $3::timestamptz)`,
+      [device, info, info.started_at],
     );
     return;
   }
+  if (kind === "metrics") {
+    const sample = { ...metricsSchema.parse(body), received: Date.now() };
+    const last = recentMetrics(device).at(-1);
+    // Keep the stream authorization state current without writing every sample.
+    if (
+      last?.run_id !== sample.run_id ||
+      JSON.stringify(last.sources) !== JSON.stringify(sample.sources)
+    ) {
+      const result = await db.query(
+        `UPDATE nodes SET sources=$2 WHERE device_id=$1 AND enabled
+         AND system_info->>'run_id'=$3`,
+        [device, JSON.stringify(sample.sources), sample.run_id],
+      );
+      if (!result.rowCount) return;
+    }
+    const samples = recentMetrics(device);
+    if ((samples.at(-1)?.received ?? 0) > sample.received) return;
+    samples.push(sample);
+    if (samples.length > 1440) samples.shift();
+    history.set(device, samples);
+    return;
+  }
+  if (kind === "health") {
+    const health = healthSchema.parse(body);
+    await db.query(
+      "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2 AND enabled",
+      [health.pending, device],
+    );
+    return;
+  }
+  if (kind !== "events") throw Error("Unknown topic");
   const event = eventSchema.parse(body);
   // One statement commits the observation and its references together.
   const result = await db.query(
@@ -117,15 +197,22 @@ export function subscribe() {
         "$CONTROL/dynamic-security/v1/response",
         "aerosentinel/sensors/+/events",
         "aerosentinel/sensors/+/health",
+        "aerosentinel/sensors/+/info",
+        "aerosentinel/sensors/+/metrics",
       ],
       { qos: 1 },
     ),
   );
   client.on("message", async (topic, payload, packet) => {
-    if (topic.startsWith("$") || packet.retain || payload.length > 65536)
+    if (
+      topic.startsWith("$") ||
+      (packet.retain && !topic.endsWith("/info")) ||
+      payload.length > 65536
+    )
       return;
     try {
       const ack = await ingest(topic, payload);
+      if (topic.endsWith("/metrics")) return;
       updates.emit("change");
       if (ack)
         client.publish(

@@ -14,6 +14,7 @@ import { z } from "zod";
 import {
   db,
   initialize,
+  recentMetrics,
   subscribe,
   updates,
   deviceId,
@@ -222,16 +223,31 @@ async function start() {
     const token = await devices.manage(device, action);
     return { token: token && pin + "." + token };
   });
-  app.put("/api/nodes", async (req, res) => {
-    if (req.user.role === "reviewer")
-      return res.code(403).send({ error: "Maintenance access required" });
-    const node = nodeSchema.parse(req.body);
-    await db.query(
-      `INSERT INTO nodes(device_id,zone_id,ip) VALUES ($1,$2,$3)
-      ON CONFLICT(device_id) DO UPDATE SET ip=excluded.ip, zone_id=excluded.zone_id`,
-      [node.device_id, node.zone_id, node.ip],
-    );
-    return {};
+  app.route({
+    method: ["PUT", "POST"],
+    url: "/api/nodes",
+    handler: async (req, res) => {
+      if (req.user.role === "reviewer")
+        return res.code(403).send({ error: "Maintenance access required" });
+      const node = nodeSchema.parse(req.body);
+      const conflict =
+        req.method === "POST"
+          ? "DO NOTHING"
+          : "DO UPDATE SET ip=excluded.ip, zone_id=excluded.zone_id";
+      const result = await db.query(
+        `INSERT INTO nodes(device_id,zone_id,ip) VALUES ($1,$2,$3)
+      ON CONFLICT(device_id) ${conflict} RETURNING system_info`,
+        [node.device_id, node.zone_id, node.ip],
+      );
+      if (!result.rowCount)
+        return res.code(409).send({ error: "Sensor already registered" });
+      // Recover a retained snapshot published before local device registration.
+      if (broker.connected && !result.rows[0].system_info) {
+        const topic = "aerosentinel/sensors/" + node.device_id + "/info";
+        broker.subscribe(topic, { qos: 1 }, () => broker.unsubscribe(topic));
+      }
+      return {};
+    },
   });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
   const feeds = new Map<
@@ -269,6 +285,27 @@ async function start() {
       cases: cases.rows,
     };
   }
+  app.get("/api/sensors", async () => {
+    const { rows } = await db.query(`
+      SELECT device_id, zone_id, host(ip) AS ip, enabled, system_info,
+        COALESCE(last_seen > now() - interval '90 seconds', false) AS recent,
+        ARRAY(SELECT id FROM incidents i WHERE i.device_id=n.device_id
+              AND status <> 'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'
+              ORDER BY id DESC) AS incidents
+      FROM nodes n ORDER BY device_id`);
+    return rows.map(({ recent, ...node }) => {
+      const online = node.enabled && broker.connected && recent;
+      const sample = recentMetrics(node.device_id).at(-1);
+      const metrics =
+        online &&
+        sample &&
+        sample.run_id === node.system_info?.run_id &&
+        Date.now() - sample.received < 15000
+          ? sample
+          : null;
+      return { ...node, online, metrics };
+    });
+  });
   app.get("/api/incidents", async () => {
     const { rows } = await db.query(`
       SELECT i.id, i.device_id, i.status,

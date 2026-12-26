@@ -10,6 +10,7 @@ services:
     volumes: !override
       - client:/certs:ro
       - data:/data
+      - /proc:/host/proc:ro
     device_cgroup_rules: !reset []
     develop:
       watch:

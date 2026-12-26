@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import aiomqtt
+import psutil
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
@@ -43,15 +44,20 @@ class Settings(BaseModel):
         )
 
 
+if Path("/host/proc").is_dir():
+    psutil.PROCFS_PATH = "/host/proc"
+
+
 def timestamp():
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 class Node:
-    def __init__(self, config, db, *, mock=False):
+    def __init__(self, config, db):
         self.config = config
         self.db = db
-        self.mock = mock
+        self.run_id = str(uuid4())
+        self.started_at = timestamp()
         self.sources = []
         self.publishers = {}
         self.connected = False
@@ -86,9 +92,39 @@ class Node:
         count = self.db.execute("SELECT COUNT(*) FROM pending WHERE device=?",
                                 (self.config.device,)).fetchone()[0]
         return {"device_id": self.config.device, "observed_at": timestamp(),
-                "sources": [{"name": s.name, "status": s.status, "stream": s.stream,
-                             "streamable": s.streamable} for s in self.sources],
-                "mock": self.mock, "mqtt_connected": self.connected, "pending": count}
+                "mqtt_connected": self.connected, "pending": count}
+
+    def info(self):
+        package = Path(__file__).with_name("package.json")
+        if not package.exists():
+            package = package.parent.parent / "package.json"
+        return {
+            "device_id": self.config.device, "run_id": self.run_id,
+            "started_at": self.started_at,
+            "version": os.getenv("SENSOR_VERSION") or json.loads(package.read_text())["version"],
+            "cpu_count": psutil.cpu_count(logical=True),
+            "memory_total_bytes": psutil.virtual_memory().total,
+            "sources": [{"name": s.name, "description": s.description} for s in self.sources],
+        }
+
+    def metrics(self):
+        memory = psutil.virtual_memory()
+        return {
+            "device_id": self.config.device, "run_id": self.run_id,
+            "observed_at": timestamp(), "cpu_percent": psutil.cpu_percent(),
+            "memory_used_bytes": memory.total - memory.available,
+            "memory_available_bytes": memory.available,
+            "load_average": psutil.getloadavg(),
+            "host_uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
+            "sources": [{"name": s.name, "status": s.status, "stream": s.stream,
+                         "streamable": s.streamable} for s in self.sources],
+        }
+
+    async def publish_metrics(self, client):
+        psutil.cpu_percent()  # Prime the interval counter.
+        while True:
+            await asyncio.sleep(5)
+            await client.publish(self.topic + "/metrics", json.dumps(self.metrics()), qos=0)
 
     def acknowledge(self, payload):
         try:
@@ -124,12 +160,10 @@ class Node:
         return True
 
     async def send(self, client):
-        previous = None
+        await client.publish(self.topic + "/info", json.dumps(self.snapshot), qos=1, retain=True)
         heartbeat = 0
         while True:
-            states = [(s.status, s.stream) for s in self.sources]
-            if states != previous or time.monotonic() >= heartbeat:
-                previous = states
+            if time.monotonic() >= heartbeat:
                 await client.publish(self.topic + "/health", json.dumps(self.health()), qos=1)
                 heartbeat = time.monotonic() + 30
             if not await self.publish_next(client):
@@ -154,6 +188,7 @@ class Node:
                         async with asyncio.TaskGroup() as tasks:
                             tasks.create_task(self.receive(client))
                             tasks.create_task(self.send(client))
+                            tasks.create_task(self.publish_metrics(client))
                     finally:
                         self.connected = False
             except* (aiomqtt.MqttError, OSError) as errors:
@@ -167,8 +202,9 @@ async def lifespan(app):
     tls = ssl.create_default_context(cafile=str(config.certs / "ca.crt"))
     with closing(sqlite3.connect(config.database)) as db:
         sources = list(installed_sources())
-        node = app.state.node = Node(config, db, mock=any(s.mock for s in sources))
+        node = app.state.node = Node(config, db)
         node.sources = sources
+        node.snapshot = node.info()
         async with asyncio.TaskGroup() as tasks:
             workers = [tasks.create_task(node.connect(tls))]
             for source in sources:

@@ -4,6 +4,7 @@ services:
     image: ${SENSOR_IMAGE:?Load release.env}
     restart: unless-stopped
     environment:
+      SENSOR_VERSION: ${SENSOR_VERSION:-}
       DEVICE_ID: ${DEVICE_ID:-pi07}
       ZONE_ID: ${ZONE_ID:-east-yard}
       MQTT_PASSWORD: ${MQTT_PASSWORD:?Set MQTT_PASSWORD}
@@ -15,6 +16,7 @@ services:
       - "127.0.0.1:1832:1832"
     volumes:
       - data:/data
+      - /proc:/host/proc:ro
       - ./certs:/certs:ro
       - /dev/bus/usb:/dev/bus/usb
       - /dev:/host/dev:ro

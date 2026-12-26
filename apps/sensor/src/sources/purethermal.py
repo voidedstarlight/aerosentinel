@@ -68,6 +68,7 @@ class Detector:
 
 
 class PureThermal(Source):
+    description = "PureThermal camera"
     name = "purethermal"
     status = "starting"
 

@@ -45,6 +45,8 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         event = self.raise_incident()
         ack = dict(device_id=event["device_id"], event_id=event["event_id"], status="accepted")
         for name, payload in [("observation", event), ("health", self.node.health()),
+                              ("info", self.node.info()),
+                              ("metrics", json.loads(json.dumps(self.node.metrics()))),
                               ("acknowledgment", ack)]:
             with self.subTest(schema=name):
                 validate(payload, json.loads((schemas / f"{name}.v1.schema.json").read_text()))
@@ -158,7 +160,8 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
               TestClient(app) as client):
             health = client.get("/health").json()
             self.assertFalse(health["mqtt_connected"])
-            self.assertFalse(health["mock"])
+            self.assertNotIn("mock", health)
+            self.assertNotIn("sources", health)
             self.assertEqual(health["pending"], 0)
             self.assertEqual(client.post("/events").status_code, 404)
 

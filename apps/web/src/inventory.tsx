@@ -7,7 +7,6 @@ import {
   ChevronRight,
   CircleAlert,
 } from "lucide-react";
-import type { Incident, Sensor } from "./mock";
 
 type Row = {
   id: string | number;
@@ -168,11 +167,6 @@ function Inventory({
   );
 }
 
-type Props = {
-  cases: Incident[];
-  devices: Sensor[];
-  go: (url: string) => void;
-};
 type IncidentRecord = {
   id: number;
   status: string;
@@ -274,24 +268,103 @@ export function IncidentList() {
     />
   );
 }
+type SensorRecord = {
+  device_id: string;
+  zone_id: string;
+  ip: string;
+  enabled: boolean;
+  online: boolean;
+  incidents: number[];
+  system_info: {
+    sources: { description: string }[];
+    version: string;
+    cpu_count: number | null;
+  } | null;
+  metrics: {
+    host_uptime_seconds: number;
+    load_average: number[];
+    memory_used_bytes: number;
+    memory_available_bytes: number;
+  } | null;
+};
+
+function uptime(seconds: number) {
+  if (seconds < 60) return seconds + "s";
+  if (seconds < 3600) return Math.floor(seconds / 60) + "m";
+  const hours = Math.floor(seconds / 3600);
+  return hours < 24
+    ? hours + "h"
+    : Math.floor(hours / 24) + "d " + (hours % 24) + "h";
+}
+
 export function SensorList({
-  cases,
-  devices,
+  manage,
   go,
-  children,
-}: Props & { children: ReactNode }) {
+}: {
+  manage: boolean;
+  go: (url: string) => void;
+}) {
+  const [devices, setDevices] = useState<SensorRecord[]>();
+  const [failed, setFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number;
+    async function refresh() {
+      try {
+        const records = await api("sensors");
+        if (!stopped) {
+          setDevices(records);
+          setFailed(false);
+        }
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        if (!stopped) timer = window.setTimeout(refresh, 5000);
+      }
+    }
+    refresh();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [revision]);
+
+  if (failed || !devices)
+    return (
+      <p role="status">
+        {failed ? "Sensor data unavailable. Retrying…" : "Loading sensors…"}
+      </p>
+    );
+
+  async function connect() {
+    const device_id = prompt("Sensor ID")?.trim();
+    if (!device_id) return;
+    if (devices?.some((d) => d.device_id === device_id))
+      return alert("Sensor already registered");
+    const zone_id = prompt("Area ID")?.trim();
+    if (!zone_id) return;
+    const ip = prompt("Sensor IP address")?.trim();
+    if (!ip) return;
+    try {
+      await api("nodes", { device_id, zone_id, ip }, "POST");
+      refresh((value) => value + 1);
+    } catch (error) {
+      alert(String(error));
+    }
+  }
   return (
     <Inventory
       title="Sensors"
       summary={
         <>
           <span className="ok">
-            {devices.filter((d) => !d.archived).length} online
+            {devices.filter((d) => d.online).length} online
           </span>
           , {devices.length} total
         </>
       }
-      action={children}
+      action={manage && <button onClick={connect}>+ Connect sensor</button>}
       columns={[
         "Status",
         "ID",
@@ -305,45 +378,55 @@ export function SensorList({
       ]}
       select={(id) => go("/sensors?id=" + id)}
       rows={devices.map((d) => {
-        const open = cases.filter((c) => c.open && c.sensor === d.id);
+        const info = d.system_info;
+        const sources = info
+          ? info.sources.map((s) => s.description).join(", ") || "None"
+          : "—";
+        const m = d.metrics;
+        const total = m && m.memory_used_bytes + m.memory_available_bytes;
+        const memory =
+          m && total ? Math.round((100 * m.memory_used_bytes) / total) : null;
         return {
-          id: d.id,
-          filters: { Area: d.area, Sources: d.sources },
+          id: d.device_id,
+          filters: { Area: d.zone_id, Sources: sources },
           cells: [
-            <span className={d.archived ? "" : "ok"}>
-              {d.archived ? "ARCHIVED" : "ONLINE"}
+            <span className={d.online ? "ok" : ""}>
+              {d.online ? "ONLINE" : d.enabled ? "OFFLINE" : "DISABLED"}
             </span>,
-            d.name,
-            d.area,
-            open.length ? (
-              open.map((c) => (
+            <span title={d.ip}>{d.device_id}</span>,
+            d.zone_id,
+            d.incidents.length ? (
+              d.incidents.map((id) => (
                 <button
-                  key={c.id}
+                  key={id}
                   className="plain hot"
                   onClick={(e) => {
                     e.stopPropagation();
-                    go("/incidents?id=" + c.id);
+                    go("/incidents?id=" + id);
                   }}
                 >
-                  #{c.id}
+                  #{id}
                 </button>
               ))
             ) : (
               <span className="muted">None</span>
             ),
-            d.sources,
-            d.uptime + " days",
-            "0.15 0.34 0.22/4",
-            <>
-              {d.memory >= 70 && <CircleAlert aria-label="High memory usage" />}{" "}
-              {d.memory}%
-            </>,
-            <>
-              {d.version !== "1.0.24" && (
-                <CircleAlert aria-label="Update available" />
-              )}{" "}
-              {d.version}
-            </>,
+            sources,
+            m ? uptime(m.host_uptime_seconds) : "—",
+            m
+              ? m.load_average.map((n) => n.toFixed(2)).join(" ") +
+                "/" +
+                (info?.cpu_count ?? "—")
+              : "—",
+            memory === null ? (
+              "—"
+            ) : (
+              <>
+                {memory >= 70 && <CircleAlert aria-label="High memory usage" />}{" "}
+                {memory}%
+              </>
+            ),
+            info?.version ?? "—",
           ],
         };
       })}

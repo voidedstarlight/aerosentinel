@@ -10,6 +10,7 @@ class Source(ABC):
     status = "ready"
     stream = "idle"
     name: str
+    description: str
 
     @abstractmethod
     def is_installed(self):

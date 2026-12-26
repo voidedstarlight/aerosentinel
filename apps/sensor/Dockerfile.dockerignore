@@ -4,3 +4,4 @@
 **/__pycache__
 
 !packages/media/whip.py
+!apps/sensor/package.json
