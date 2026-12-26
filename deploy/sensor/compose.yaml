@@ -10,13 +10,16 @@ services:
       MQTT_HOST: ${MQTT_HOST:?Set MQTT_HOST}
       MQTT_PORT: ${MQTT_PORT}
       CERT_DIR: /certs
+      V4L_BY_ID_DIR: /host/dev/v4l/by-id
     ports:
       - "127.0.0.1:1832:1832"
     volumes:
       - data:/data
       - ./certs:/certs:ro
       - /dev/bus/usb:/dev/bus/usb
-    device_cgroup_rules: ["c 189:* rw"]
+      - /dev:/host/dev:ro
+    group_add: ["${VIDEO_GID:-44}"]
+    device_cgroup_rules: ["c 189:* rw", "c 81:* rw"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:1832/health')"]
       interval: 15s

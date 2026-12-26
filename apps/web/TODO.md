@@ -1,6 +1,6 @@
 # Website integration checklist
 
-Only sign-in, session checks, sign-out and Staff account data and edits use the
+The incidents list, sign-in, session checks, sign-out and Staff accounts use the
 manager API. Operational changes live in React state and reset on reload.
 All previews are simulations. No controls command hardware.
 
@@ -10,7 +10,7 @@ All previews are simulations. No controls command hardware.
 - [ ] Add reconnect, stale data, loading and failure states across operational pages. Recheck permissions on every future server action.
 
 ## Incidents
-- [ ] Populate open and closed queues, empty states, filters, pagination, media totals, timestamps, IDs, titles, priorities and sensor links from persisted cases.
+- [ ] Add priorities and sensor links when persisted details are available.
 - [ ] Connect priority changes, close reasons, comments on closure and reopening to role-checked, audited revisions.
 - [ ] Load the trigger source, location, full activity history, discussion, authors and timestamps. Persist posted comments.
 - [ ] Replace placeholder report prose, expansion and text download with versioned reports and authorized downloads.

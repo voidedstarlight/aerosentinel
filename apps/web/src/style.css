@@ -683,7 +683,7 @@ nav.expanded.onmap {
 .inventory tr:nth-child(odd) td {
   background: var(--light);
 }
-.inventory tbody tr {
+.inventory table[aria-label="Sensors"] tbody tr {
   cursor: pointer;
 }
 .inventory tbody tr:is(:hover, :focus-within) td {

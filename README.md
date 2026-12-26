@@ -22,7 +22,7 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-manager.sh 192.168.1.100
 ```
 
-The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The website's operational screens still use [mock data](apps/web/TODO.md).
+The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list uses PostgreSQL. Other operational screens still use [mock data](apps/web/TODO.md).
 
 ### 2. Issue device enrollment credentials
 
@@ -60,6 +60,21 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-sensor.sh 192.168.1.100
 curl -fsS http://127.0.0.1:1832/health
 ```
+
+You can connect the PureThermal after installing the sensor service. Restart the
+sensor container after connecting it so the service scans the host's
+`/dev/v4l/by-id` directory at startup. If the host uses a video group ID other
+than 44, set `VIDEO_GID` in `.env` and recreate the container. Use
+`getent group video` to check the host's group ID. Without a matching camera,
+the thermal source is absent from health reports.
+
+Keep the scene clear during the first 30 seconds while `purethermal` reports
+`starting`. The detector expects 160×120 Y16 frames with TLinear at 0.01 K.
+It checks for upright regions at least 3 °C warmer or cooler than the adaptive
+background in five of nine frames. One continuous detection produces one
+`thermal-human-v1` observation with the peak confirmed surface temperature.
+This is a possible activity alert. Test detection distances and false alarms
+at each mounting location.
 
 ### 4. Ground station
 

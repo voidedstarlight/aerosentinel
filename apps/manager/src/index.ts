@@ -269,6 +269,19 @@ async function start() {
       cases: cases.rows,
     };
   }
+  app.get("/api/incidents", async () => {
+    const { rows } = await db.query(`
+      SELECT i.id, i.device_id, i.status,
+             i.observation->>'observed_at' AS observed_at,
+             i.observation->>'zone_id' AS zone_id,
+             i.observation->>'rule_revision' AS rule_revision,
+             i.observation->'value' AS temperature,
+             (SELECT count(*)::integer FROM assets WHERE incident_id=i.id) AS artifacts
+      FROM incidents i
+      WHERE i.observation->>'mock' IS DISTINCT FROM 'true'
+      ORDER BY i.id DESC`);
+    return rows;
+  });
   app.get("/api/dashboard", (req) => dashboard(req.user));
 
   const viewers = new Map<WebSocket, () => void>();

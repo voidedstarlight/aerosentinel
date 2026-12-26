@@ -1,9 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { api } from "./accounts";
+import { useEffect, useState, type ReactNode } from "react";
 import {
-  ChevronDown,
-  ChevronsDown,
-  ChevronUp,
-  ChevronsUp,
   ChevronsLeft,
   ChevronLeft,
   ChevronsRight,
@@ -18,7 +15,7 @@ type Row = {
   filters: Record<string, string>;
 };
 const widths: Record<string, number[]> = {
-  "All incidents": [120, 61, 199, 380, 258, 139, 291, 125, 265],
+  "All incidents": [190, 90, 335, 350, 215, 170, 185, 210, 93],
   Sensors: [120, 101, 254, 186, 339, 120, 268, 186, 193],
 };
 function Inventory({
@@ -34,7 +31,7 @@ function Inventory({
   action?: ReactNode;
   columns: string[];
   rows: Row[];
-  select: (id: Row["id"]) => void;
+  select?: (id: Row["id"]) => void;
 }) {
   const [filters, apply] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
@@ -92,10 +89,10 @@ function Inventory({
             {matches
               .slice((current - 1) * limit, current * limit)
               .map((row) => (
-                <tr key={row.id} onClick={() => select(row.id)}>
+                <tr key={row.id} onClick={select && (() => select(row.id))}>
                   {row.cells.map((cell, i) => (
                     <td key={columns[i]}>
-                      {i === 1 ? (
+                      {select && i === 1 ? (
                         <button className="plain" aria-label={"View " + row.id}>
                           {cell}
                         </button>
@@ -176,8 +173,49 @@ type Props = {
   devices: Sensor[];
   go: (url: string) => void;
 };
-export function IncidentList({ cases, devices, go }: Props) {
-  const open = cases.filter((c) => c.open).length;
+type IncidentRecord = {
+  id: number;
+  status: string;
+  device_id: string;
+  observed_at: string;
+  zone_id: string;
+  rule_revision: string;
+  temperature: number;
+  artifacts: number;
+};
+
+export function IncidentList() {
+  const [cases, setCases] = useState<IncidentRecord[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let stopped = false;
+    let timer: number;
+    async function refresh() {
+      try {
+        const records = await api("incidents");
+        if (!stopped) {
+          setCases(records);
+          setFailed(false);
+        }
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        if (!stopped) timer = window.setTimeout(refresh, 10000);
+      }
+    }
+    refresh();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  if (!cases)
+    return (
+      <p role="status">
+        {failed ? "Unable to load incidents. Retrying…" : "Loading incidents…"}
+      </p>
+    );
+  const open = cases.filter((c) => c.status !== "Closed").length;
   return (
     <Inventory
       title="All incidents"
@@ -186,6 +224,12 @@ export function IncidentList({ cases, devices, go }: Props) {
           <span className={open ? "hot" : "ok"}>{open} open</span>,{" "}
           {cases.length} total, {cases.reduce((sum, c) => sum + c.artifacts, 0)}{" "}
           media artifacts
+          {failed && (
+            <span className="hot">
+              {" "}
+              · Refresh failed. Showing last known data.
+            </span>
+          )}
         </>
       }
       columns={[
@@ -194,48 +238,36 @@ export function IncidentList({ cases, devices, go }: Props) {
         "Timestamp",
         "Incident Type",
         "Area",
-        "Severity",
-        "Response Stage",
+        "Temperature",
         "Sensor ID",
-        "Sensor Source",
+        "Rule",
+        "Media",
       ]}
-      select={(id) => go("/incidents?id=" + id)}
       rows={cases.map((c) => {
-        const sensor = devices.find((d) => d.id === c.sensor);
-        const area = sensor?.area ?? "Deleted sensor",
-          name = sensor?.name ?? c.sensor,
-          status = c.open ? "Open" : "Closed";
-        const Icon =
-          c.priority === "Critical"
-            ? ChevronsUp
-            : c.priority === "High"
-              ? ChevronUp
-              : c.priority === "Medium"
-                ? ChevronDown
-                : ChevronsDown;
+        const title =
+          c.rule_revision === "thermal-human-v1"
+            ? "Possible human activity"
+            : "Surface temperature";
         return {
           id: c.id,
           filters: {
-            Status: status,
-            "Sensor ID": name,
-            Area: area,
-            Severity: c.priority,
-            Source: c.source,
+            Status: c.status,
+            "Sensor ID": c.device_id,
+            Area: c.zone_id,
+            "Incident Type": title,
           },
           cells: [
-            <span className={c.open ? "hot" : "ok"}>
-              {status.toUpperCase()}
+            <span className={c.status === "Closed" ? "ok" : "hot"}>
+              {c.status.toUpperCase()}
             </span>,
             c.id,
-            c.date,
-            c.title,
-            area,
-            <span className={c.priority}>
-              <Icon /> {c.priority.toUpperCase()}
-            </span>,
-            c.stage,
-            name,
-            c.source,
+            new Date(c.observed_at).toLocaleString(),
+            title,
+            c.zone_id,
+            c.temperature.toFixed(2) + " °C",
+            c.device_id,
+            c.rule_revision,
+            c.artifacts,
           ],
         };
       })}

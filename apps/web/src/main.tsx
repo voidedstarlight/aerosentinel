@@ -134,7 +134,7 @@ function Website({ user }: { user: Account }) {
             }
           />
         );
-      return <IncidentList cases={cases} devices={devices} go={go} />;
+      return <IncidentList />;
     }
     if (page === "sensors") {
       if (sensor) {

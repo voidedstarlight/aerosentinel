@@ -4,14 +4,15 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, call, patch
+from unittest.mock import AsyncMock, patch
 
 from jsonschema import validate
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from sensor import Node, Settings, app
-from sources import Source, mock_thermal
+from sources import Source, purethermal
+import numpy as np
 from sources.basler import Basler
 from streaming import Publisher
 
@@ -93,32 +94,73 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(publisher.lease.expires, 130)
         self.assertEqual(self.node.health()["pending"], 1)
 
-    async def test_mock_thermal_polling(self):
-        report = Mock()
-        with patch.object(mock_thermal.asyncio, "sleep",
-                          side_effect=[None, asyncio.CancelledError]) as sleep:
+    def test_discovery(self):
+        root = self.config.database.parent
+        for name in ("usb-Other-video-index0", "usb-GroupGets_PureThermal_x-video-index1"):
+            (root / name).touch()
+        self.assertIsNone(purethermal.discover(root))
+        device = root / "usb-GroupGets_PureThermal__fw:v1.3.0__123-video-index0"
+        video = root / "video0"
+        device.symlink_to(video.name)
+        self.assertIsNone(purethermal.discover(root))
+        video.touch()
+        self.assertEqual(purethermal.discover(root), device)
+
+    def test_background_and_persistence(self):
+        detector = purethermal.Detector()
+        base = np.full((120, 160), 20, np.float32)
+        cold = base.copy()
+        cold[10:20, 10:15] = 15
+        other = base.copy()
+        other[40:50, 10:15] = 30
+        for second in range(30):
+            self.assertIsNone(detector.update(base, second))
+        self.assertFalse(detector.history)
+        for i in range(9):
+            self.assertIsNone(detector.update([base, other, cold, other, cold,
+                                               other, cold, other, cold][i], 30 + i / 9))
+        self.assertEqual(detector.update(cold, 31), 15)
+        self.assertIsNone(detector.update(cold, 31.1))
+        for i in range(9):
+            self.assertIsNone(detector.update(base, 32 + i / 9))
+        for i in range(4):
+            self.assertIsNone(detector.update(other, 33 + i / 9))
+        self.assertEqual(detector.update(other, 34), 30)
+
+    async def test_thermal_outbox(self):
+        base = np.full((120, 160), 29315, np.uint16)
+        warm = base.copy()
+        warm[20:40, 60:70] = 30515
+        with (patch.object(purethermal, "discover", return_value=Path("/dev/test")) as discover,
+              patch.object(purethermal.cv2, "VideoCapture") as capture,
+              patch.object(purethermal, "time") as clock):
+            source = purethermal.PureThermal()
+            clock.monotonic.side_effect = [0, 29] + [30] * 9
+            camera = capture.return_value
+            camera.read.side_effect = ([(True, base)] * 6 + [(True, warm)] * 5
+                                       + [asyncio.CancelledError()])
             with self.assertRaises(asyncio.CancelledError):
-                await mock_thermal.MockThermal().run(report)
-        self.assertEqual(sleep.await_args_list, [call(30), call(30)])
-        self.assertEqual([reading.kwargs["value"] for reading in report.call_args_list],
-                         [76.0, 76.0])
+                await source.monitor(self.node.raise_incident)
+            camera.release.assert_called_once()
+            discover.assert_called_once()
+        mqtt = AsyncMock()
+        self.assertTrue(await self.node.publish_next(mqtt))
+        event = json.loads(mqtt.publish.await_args.args[1])
+        self.assertEqual(event["value"], 32)
+        self.assertFalse(event["mock"])
+        self.assertEqual(event["rule_revision"], "thermal-human-v1")
 
     def test_http_offline(self):
-        with (patch("sensor.Settings.load", return_value=self.config),
+        with (patch("sensor.installed_sources", return_value=[]),
+              patch("sensor.Settings.load", return_value=self.config),
               patch("sensor.ssl.create_default_context"),
               patch.object(Node, "connect", new_callable=AsyncMock),
               TestClient(app) as client):
             health = client.get("/health").json()
             self.assertFalse(health["mqtt_connected"])
-            self.assertTrue(health["mock"])
-            self.assertEqual(health["pending"], 1)
+            self.assertFalse(health["mock"])
+            self.assertEqual(health["pending"], 0)
             self.assertEqual(client.post("/events").status_code, 404)
-            with sqlite3.connect(self.config.database) as db:
-                event = json.loads(db.execute("SELECT payload FROM pending").fetchone()[0])
-            self.assertEqual(event["value"], 76.0)
-            self.assertEqual(event["unit"], "degC")
-            self.assertEqual(event["asset_ids"], [])
-            self.assertTrue(event["mock"])
 
     def test_reject_topic_in_device_id(self):
         with self.assertRaises(ValidationError):
