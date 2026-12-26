@@ -1,3 +1,4 @@
+import { LocationPicker } from "./CampusMap";
 import { api } from "./accounts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -272,6 +273,8 @@ type SensorRecord = {
   device_id: string;
   zone_id: string;
   ip: string;
+  longitude: number | null;
+  latitude: number | null;
   enrolled_at: string | null;
   enabled: boolean;
   online: boolean;
@@ -309,6 +312,7 @@ function ConnectSensor({
 }: {
   created: (id: string, token: string) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -318,11 +322,14 @@ function ConnectSensor({
         onClick={() => {
           setError("");
           dialog.current?.showModal();
+          setOpen(true);
         }}
       >
         + Connect sensor
       </button>
       <dialog
+        className="connect-sensor"
+        onClose={() => setOpen(false)}
         ref={dialog}
         aria-labelledby="connect-title"
         onCancel={(e) => {
@@ -339,7 +346,13 @@ function ConnectSensor({
             setBusy(true);
             setError("");
             try {
-              const { token } = await api("nodes", { device_id, zone_id, ip });
+              const { token } = await api("nodes", {
+                device_id,
+                zone_id,
+                ip,
+                longitude: Number(data.get("longitude")),
+                latitude: Number(data.get("latitude")),
+              });
               created(device_id, token);
             } catch (err) {
               setError(String(err));
@@ -361,6 +374,7 @@ function ConnectSensor({
             Sensor IP address
             <input name="ip" required />
           </label>
+          {open && <LocationPicker />}
           {error && <p role="alert">{error}</p>}
           <button
             type="button"

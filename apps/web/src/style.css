@@ -605,7 +605,7 @@ nav.expanded.onmap {
   margin: 0 0 0.3rem;
   color: var(--ink);
 }
-.inventory header button {
+.inventory header > button {
   margin-top: 0.12rem;
   padding: 0.58em 0.96em;
 }
@@ -825,4 +825,34 @@ button:disabled {
 .title > button {
   display: flex;
   align-items: center;
+}
+dialog.connect-sensor {
+  width: min(94vw, 34rem);
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+.connect-sensor .mini {
+  cursor: crosshair;
+  max-height: 28vh;
+}
+.connect-sensor .maplibregl-canvas-container {
+  cursor: crosshair;
+}
+.coordinates {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 1rem;
+}
+.location-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: .52rem;
+}
+.location-heading h2 {
+  margin: 0;
+}
+.location-heading button {
+  flex-shrink: 0;
 }

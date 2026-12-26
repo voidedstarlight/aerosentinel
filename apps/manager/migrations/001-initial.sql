@@ -41,3 +41,7 @@ BEGIN
       REFERENCES nodes(device_id) ON UPDATE CASCADE ON DELETE SET NULL;
   END IF;
 END $$;
+
+ALTER TABLE nodes
+  ADD COLUMN IF NOT EXISTS longitude double precision CHECK (longitude BETWEEN -180 AND 180),
+  ADD COLUMN IF NOT EXISTS latitude double precision CHECK (latitude BETWEEN -90 AND 90);

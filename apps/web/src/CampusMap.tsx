@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Map, Marker, NavigationControl } from "maplibre-gl";
+import { LngLatBounds, Map, Marker, NavigationControl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Drone, MapPin } from "lucide-react";
 import { center, positions } from "./mock";
@@ -61,18 +61,30 @@ export function CampusMap({
   );
 }
 
-export function Pin({ id, children }: { id: string; children: ReactNode }) {
+type Point = [number, number];
+export function Pin({
+  id,
+  point,
+  anchor = "center",
+  children,
+}: {
+  id: string;
+  point?: Point;
+  anchor?: "bottom" | "center";
+  children: ReactNode;
+}) {
+  const [lng, lat] = point ?? positions[id] ?? center;
   const map = useContext(MapContext);
   const [element] = useState(() => document.createElement("div"));
   useEffect(() => {
     if (!map) return;
-    const marker = new Marker({ element })
-      .setLngLat(positions[id] ?? center)
+    const marker = new Marker({ element, anchor })
+      .setLngLat([lng, lat])
       .addTo(map);
     return () => {
       marker.remove();
     };
-  }, [map, element, id]);
+  }, [map, element, lng, lat, anchor]);
   return createPortal(children, element);
 }
 
@@ -98,5 +110,125 @@ export function Mini({ kind }: { kind: string }) {
         </Pin>
       )}
     </CampusMap>
+  );
+}
+
+export function FitSensors({ points }: { points: Point[] }) {
+  const map = useContext(MapContext);
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!map || !points.length || fitted.current) return;
+    const bounds = new LngLatBounds();
+    for (const point of points) bounds.extend(point);
+    map.fitBounds(bounds, { padding: 60, maxZoom: 16, duration: 0 });
+    fitted.current = true;
+  }, [map, points]);
+  return null;
+}
+
+function LocationPin({
+  point,
+  select,
+}: {
+  point: Point | null;
+  select?: (point: Point) => void;
+}) {
+  const map = useContext(MapContext);
+  const [lng, lat] = point ?? [];
+  useEffect(() => {
+    if (lng != null && lat != null) map?.setCenter([lng, lat]);
+  }, [map, lng, lat]);
+  useEffect(() => {
+    if (!map || !select) return;
+    const subscription = map.on("click", (e) => {
+      const { lng, lat } = e.lngLat.wrap();
+      select([Number(lng.toFixed(7)), Number(lat.toFixed(7))]);
+    });
+    return () => subscription.unsubscribe();
+  }, [map, select]);
+  if (!point) return null;
+  return (
+    <Pin id="location" point={point} anchor="bottom">
+      <MapPin className="sensor-pin" aria-label="Sensor location" />
+    </Pin>
+  );
+}
+
+export function LocationPicker() {
+  const [values, setValues] = useState(["", ""]);
+  const [lng, lat] = values.map((v) => (v === "" ? NaN : Number(v)));
+  const point: Point | null =
+    Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? [lng, lat] : null;
+  return (
+    <>
+      <p>Location required. Click the map or enter both coordinates.</p>
+      <CampusMap mini>
+        <LocationPin
+          point={point}
+          select={(p) => {
+            setValues(p.map(String));
+          }}
+        />
+      </CampusMap>
+      <div className="coordinates">
+        {["Longitude", "Latitude"].map((label, i) => {
+          const limit = i === 0 ? 180 : 90;
+          return (
+            <label key={label}>
+              {label}
+              <input
+                type="number"
+                step="any"
+                min={-limit}
+                max={limit}
+                required
+                name={label.toLowerCase()}
+                value={values[i]}
+                onChange={(e) => {
+                  const input = e.currentTarget;
+                  setValues(values.map((v, j) => (i === j ? input.value : v)));
+                }}
+              />
+            </label>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function SensorLocation({
+  zone,
+  point,
+}: {
+  zone: string;
+  point: Point;
+}) {
+  const [message, setMessage] = useState("");
+  const coordinates = point.join(",");
+  return (
+    <>
+      <div className="location-heading">
+        <h2>{zone}</h2>
+        <button
+          className="light"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(coordinates);
+              setMessage("Copied");
+              window.setTimeout(() => setMessage(""), 2000);
+            } catch {
+              setMessage("Copy manually: " + coordinates);
+            }
+          }}
+        >
+          Copy coordinates
+        </button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      <CampusMap mini>
+        <LocationPin point={point} />
+      </CampusMap>
+    </>
   );
 }

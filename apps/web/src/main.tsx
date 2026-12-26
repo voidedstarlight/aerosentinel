@@ -1,4 +1,11 @@
-import { CampusMap, DronePin, Mini, Pin } from "./CampusMap";
+import {
+  CampusMap,
+  DronePin,
+  Mini,
+  Pin,
+  FitSensors,
+  SensorLocation,
+} from "./CampusMap";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -54,7 +61,7 @@ function Website({ user }: { user: Account }) {
     id = url.searchParams.get("id");
   const admin = user.role === "administrator",
     manage = user.role !== "reviewer";
-  const inventory = useSensors(page === "sensors" ? path : null);
+  const inventory = useSensors(!page || page === "sensors" ? path : null);
   const record = inventory.devices?.find((d) => d.device_id === id);
   const [registration, setRegistration] = useState<string>();
   // Device Actions owns the one-time token once the detail view mounts.
@@ -95,7 +102,7 @@ function Website({ user }: { user: Account }) {
       </a>
     );
   }
-  function label(d: Sensor) {
+  function label(d: Pick<Sensor, "name" | "area">) {
     return d.name + " (" + d.area + ")";
   }
   function name(key: string) {
@@ -318,16 +325,31 @@ function Website({ user }: { user: Account }) {
                 </section>
               )}
             </div>
-            {!pending && (
-              <div>
-                <h2>{record?.zone_id ?? sensor?.area}</h2>
-                <Mini kind={id} />
-                <h2>Incidents on this sensor</h2>
-                {list(cases.filter((c) => c.sensor === id))}
-                <Camera type="Vision" />
-                <Camera type="Thermal" />
-              </div>
-            )}
+            <div>
+              {record ? (
+                record.longitude != null && record.latitude != null ? (
+                  <SensorLocation
+                    zone={record.zone_id}
+                    point={[record.longitude, record.latitude]}
+                  />
+                ) : (
+                  !pending && <p>Location unavailable</p>
+                )
+              ) : (
+                <>
+                  <h2>{sensor?.area}</h2>
+                  <Mini kind={id} />
+                </>
+              )}
+              {!pending && (
+                <>
+                  <h2>Incidents on this sensor</h2>
+                  {list(cases.filter((c) => c.sensor === id))}
+                  <Camera type="Vision" />
+                  <Camera type="Thermal" />
+                </>
+              )}
+            </div>
           </div>
         );
       }
@@ -459,38 +481,46 @@ function Website({ user }: { user: Account }) {
           </div>
         </div>
       );
+    const mapped = (inventory.devices ?? []).flatMap((d) =>
+      d.longitude == null || d.latitude == null
+        ? []
+        : [
+            {
+              id: d.device_id,
+              area: d.zone_id,
+              name: d.device_id,
+              point: [d.longitude, d.latitude] as [number, number],
+              incidents: d.incidents.length,
+            },
+          ],
+    );
     return (
       <CampusMap>
+        <FitSensors points={mapped.map((d) => d.point)} />
         <DronePin />
-        {devices
-          .filter((d) => d.mapped && !d.archived)
-          .map((d) => {
-            const n = cases.filter((c) => c.sensor === d.id && c.open).length;
-            return (
-              <Pin key={d.id} id={d.id}>
-                <button
-                  className={
-                    "marker " +
-                    (n ? "alert" : "normal") +
-                    (d.id === "H2" ? " west" : "")
-                  }
-                  onClick={() => go("/sensors?id=" + d.id)}
-                  aria-label={label(d)}
-                >
-                  <span>
-                    <img
-                      src={"/assets/" + (n ? "red" : "green") + ".svg"}
-                      alt=""
-                    />
-                    {label(d)}
-                    <small>
-                      {n} open incident{n === 1 ? "" : "s"}
-                    </small>
-                  </span>
-                </button>
-              </Pin>
-            );
-          })}
+        {mapped.map((d) => {
+          const n = d.incidents;
+          return (
+            <Pin key={d.id} id={d.id} point={d.point}>
+              <button
+                className={"marker " + (n ? "alert" : "normal")}
+                onClick={() => go("/sensors?id=" + encodeURIComponent(d.id))}
+                aria-label={label(d)}
+              >
+                <span>
+                  <img
+                    src={"/assets/" + (n ? "red" : "green") + ".svg"}
+                    alt=""
+                  />
+                  {label(d)}
+                  <small>
+                    {n} open incident{n === 1 ? "" : "s"}
+                  </small>
+                </span>
+              </button>
+            </Pin>
+          );
+        })}
       </CampusMap>
     );
   }

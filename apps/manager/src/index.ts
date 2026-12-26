@@ -231,18 +231,38 @@ async function start() {
     handler: async (req, res) => {
       if (req.user.role === "reviewer")
         return res.code(403).send({ error: "Maintenance access required" });
-      const node = nodeSchema.parse(req.body);
+      const node = nodeSchema
+        .extend({
+          longitude: z.number().min(-180).max(180).optional(),
+          latitude: z.number().min(-90).max(90).optional(),
+        })
+        .refine(
+          (n) =>
+            (n.longitude != null && n.latitude != null) ||
+            (req.method === "PUT" && n.longitude == null && n.latitude == null),
+          {
+            path: ["coordinates"],
+          },
+        )
+        .parse(req.body);
       const token =
         req.method === "POST" ? randomBytes(32).toString("hex") : null;
       const conflict =
         req.method === "POST"
           ? "DO NOTHING"
-          : "DO UPDATE SET ip=excluded.ip, zone_id=excluded.zone_id";
+          : "DO UPDATE SET ip=excluded.ip, zone_id=excluded.zone_id, longitude=COALESCE(excluded.longitude,nodes.longitude), latitude=COALESCE(excluded.latitude,nodes.latitude)";
       const result = await db.query(
-        `INSERT INTO nodes(device_id,zone_id,ip,token_hash,token_expires)
-      VALUES ($1,$2,$3,$4,CASE WHEN $4::text IS NOT NULL THEN now()+interval '15 minutes' END)
+        `INSERT INTO nodes(device_id,zone_id,ip,token_hash,token_expires,longitude,latitude)
+      VALUES ($1,$2,$3,$4,CASE WHEN $4::text IS NOT NULL THEN now()+interval '15 minutes' END,$5,$6)
       ON CONFLICT(device_id) ${conflict} RETURNING system_info`,
-        [node.device_id, node.zone_id, node.ip, token && digest(token)],
+        [
+          node.device_id,
+          node.zone_id,
+          node.ip,
+          token && digest(token),
+          node.longitude,
+          node.latitude,
+        ],
       );
       if (!result.rowCount)
         return res.code(409).send({ error: "Sensor already registered" });
@@ -313,7 +333,7 @@ async function start() {
   }
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
-      SELECT device_id, zone_id, host(ip) AS ip, enabled, enrolled_at, system_info,
+      SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info,
         COALESCE(last_seen > now() - interval '90 seconds', false) AS recent,
         ARRAY(SELECT id FROM incidents i WHERE i.device_id=n.device_id
               AND status <> 'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'
