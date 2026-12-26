@@ -41,6 +41,9 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_mqtt_contracts(self):
+        self.node.sources = [Basler(), purethermal.PureThermal()]
+        self.assertEqual([s["aspect_ratio"] for s in self.node.metrics()["sources"]],
+                         [16 / 10, 4 / 3])
         schemas = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt"
         event = self.raise_incident()
         ack = dict(device_id=event["device_id"], event_id=event["event_id"], status="accepted")

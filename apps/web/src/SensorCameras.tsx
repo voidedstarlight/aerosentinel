@@ -18,7 +18,12 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
         ) : source.status !== "ready" ? (
           <p>{source.status === "fault" ? "Camera unavailable" : "Camera starting…"}</p>
         ) : (
-          <CameraStream device={sensor.device_id} source={source.name} label={label} />
+          <CameraStream
+            device={sensor.device_id}
+            source={source.name}
+            label={label}
+            aspectRatio={source.aspect_ratio}
+          />
         )}
       </section>
     );
@@ -26,11 +31,12 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
 }
 
 function CameraStream({
-  device, source, label,
+  device, source, label, aspectRatio,
 }: {
   device: string;
   source: string;
   label: string;
+  aspectRatio?: number | null;
 }) {
   const [path, setPath] = useState<string | null>();
   useEffect(() => {
@@ -68,6 +74,7 @@ function CameraStream({
   return (
     <iframe
       className="sensor-stream"
+      style={{ aspectRatio: aspectRatio ?? undefined }}
       title={label + " live stream"}
       src={`/media/view/${encodeURIComponent(path)}/?autoplay=true&muted=true`}
       allow="autoplay; fullscreen"

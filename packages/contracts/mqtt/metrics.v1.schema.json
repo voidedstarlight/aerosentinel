@@ -58,6 +58,17 @@
           "streamable": {
             "type": "boolean"
           },
+          "aspect_ratio": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [

@@ -81,6 +81,7 @@ export const commandSchema = z.strictObject({
 export const sourceSchema = z.object({
   name: identifier,
   streamable: z.boolean(),
+  aspect_ratio: z.number().positive().nullish(),
   status: z.enum(["starting", "ready", "fault"]),
   stream: z.enum(["idle", "starting", "live", "failed"]),
 });

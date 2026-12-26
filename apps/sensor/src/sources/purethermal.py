@@ -112,6 +112,7 @@ class PureThermal(Source):
     description = "PureThermal camera"
     name = "purethermal"
     streamable = True
+    aspect_ratio = 160 / 120
     status = "starting"
 
     def __init__(self):

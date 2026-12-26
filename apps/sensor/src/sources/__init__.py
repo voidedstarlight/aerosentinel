@@ -7,6 +7,7 @@ from pkgutil import iter_modules
 class Source(ABC):
     mock = False
     streamable = False
+    aspect_ratio: float | None = None
     status = "ready"
     stream = "idle"
     name: str

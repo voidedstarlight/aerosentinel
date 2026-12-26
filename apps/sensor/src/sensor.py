@@ -117,7 +117,7 @@ class Node:
             "load_average": psutil.getloadavg(),
             "host_uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
             "sources": [{"name": s.name, "status": s.status, "stream": s.stream,
-                         "streamable": s.streamable} for s in self.sources],
+                         "streamable": s.streamable, "aspect_ratio": s.aspect_ratio} for s in self.sources],
         }
 
     async def publish_metrics(self, client):

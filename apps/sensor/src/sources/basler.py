@@ -10,6 +10,8 @@ class Basler(Source):
     description = "Basler camera"
     name = "basler"
     streamable = True
+    preview_size = (960, 600)
+    aspect_ratio = preview_size[0] / preview_size[1]
     status = "starting"
 
     def is_installed(self):
@@ -60,4 +62,4 @@ class Basler(Source):
             stop.set()
 
     def track(self):
-        return preview_track(self, lambda frame: frame.reformat(960, 600, "yuv420p"))
+        return preview_track(self, lambda frame: frame.reformat(*self.preview_size, format="yuv420p"))

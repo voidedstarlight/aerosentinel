@@ -1,5 +1,5 @@
 export type NodeInfo = {
-  sources: { name: string; status: string; stream: string; streamable: boolean }[];
+  sources: { name: string; status: string; stream: string; streamable: boolean; aspect_ratio?: number | null }[];
   device_id: string;
   zone_id: string;
   ip: string;
