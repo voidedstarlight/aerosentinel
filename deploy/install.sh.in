@@ -15,7 +15,7 @@ for file in .env certs broker-certs ground-ca.crt; do
 done
 existing=false
 if [[ -f .env ]]; then
-  if [[ $app == manager ]]; then
+  if [[ $app == manager || $app == ros ]]; then
     echo "Already installed. Use ./update.sh to update."
     exit 0
   fi
@@ -27,11 +27,15 @@ if [[ $app == sensor && $# != 2 ]]; then
   host=
   bundle=
 fi
-if [[ -z $host ]]; then
+if [[ $app == ros ]]; then
+  (( $# <= 1 )) || fail "Usage: bash install-ros.sh [ground-host]"
+  if [[ -z $host ]]; then read -rp "Ground station IPv4 address or hostname: " host; fi
+  [[ $host =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail "Invalid ground station host"
+elif [[ -z $host ]]; then
   read -rp "Manager server IP or hostname: " host
 fi
 [[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
-if [[ $app != manager && -z $bundle ]]; then
+if [[ $app != manager && $app != ros && -z $bundle ]]; then
   read -rsp "Registration token: " bundle
   printf '\n'
 fi
@@ -70,6 +74,8 @@ if [[ $app == manager ]]; then
     openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
     cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
   fi
+elif [[ $app == ros ]]; then
+  echo "GROUND_HOST=$host" > "$envfile"
 else
   command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
   url="https://$host:1833"
@@ -87,7 +93,7 @@ fi
 images=$("${compose[@]}" config --images)
 grep -Fxq "$image" <<< "$images" || fail "Pinned image missing"
 if ! $existing; then "${compose[@]}" pull; fi
-if [[ $app != manager ]]; then
+if [[ $app != manager && $app != ros ]]; then
   pin=${bundle%%.*}
   token=${bundle#*.}
   [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[a-f0-9]{64}$ ]] || fail "Invalid enrollment bundle"

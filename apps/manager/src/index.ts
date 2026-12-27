@@ -77,6 +77,7 @@ async function start() {
     )
     .digest("base64");
   const app = Fastify({
+    logger: { level: "error" },
     bodyLimit: 16384,
     https,
     trustProxy: (_address, hop) =>

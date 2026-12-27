@@ -28,16 +28,28 @@ CURL
 chmod +x "$tmp/bin/"*
 unset GH_TOKEN
 token=$(printf '%043d=.%064d' 0 1)
-for app in manager sensor ground; do
+for app in manager sensor ground ros; do
   mkdir "$tmp/$app"
   cd "$tmp/$app"
-  printf 'localhost\n%s\n' "$token" | bash "$fixtures/install-$app.sh"
+  if [[ $app == ros ]]; then
+    bash "$fixtures/install-ros.sh" 192.0.2.20 </dev/null
+  else
+    printf 'localhost\n%s\n' "$token" | bash "$fixtures/install-$app.sh"
+  fi
   test -s .env
   compose_args='compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml'
   (cd "$tmp" && "./$app/start.sh" && "./$app/stop.sh")
   [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
-  if [[ $app != manager ]]; then
+  if [[ $app == ros ]]; then
+    grep -Fxq 'GROUND_HOST=192.0.2.20' .env
+    grep -q '^ROS_IMAGE=ghcr.io/.*/aerosentinel-ros:v' release.env
+    if grep -q '/api/' requests; then exit 1; fi
+    ./update.sh ros-v1.2.3
+    grep -q '/download/ros-v1.2.3/' requests
+    grep -Fxq 'GROUND_HOST=192.0.2.20' .env
+  elif [[ $app != manager ]]; then
+    if [[ $app == ground ]]; then test -f compose.companion.yaml; fi
     if [[ $app == sensor ]]; then
       grep -qx 'DEVICE_ID=East sensor' .env
       grep -qx 'ZONE_ID=East yard' .env

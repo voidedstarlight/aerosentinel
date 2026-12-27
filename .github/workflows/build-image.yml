@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   image:
-    runs-on: ${{ inputs.app == 'sensor' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    runs-on: ${{ (inputs.app == 'sensor' || inputs.app == 'ros') && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -62,7 +62,7 @@ jobs:
         with:
           context: .
           file: apps/${{ inputs.app }}/Dockerfile
-          platforms: ${{ inputs.app == 'sensor' && 'linux/arm64' || 'linux/amd64' }}
+          platforms: ${{ (inputs.app == 'sensor' || inputs.app == 'ros') && 'linux/arm64' || 'linux/amd64' }}
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           labels: |

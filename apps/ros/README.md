@@ -5,6 +5,28 @@ Mission dispatch, pilot handover, recording and uploads remain separate work.
 Ground logs state changes without coordinates. The manager's FPV status and
 simulated mission workflow stay unchanged.
 
+## Release installation
+
+Follow the [arm64 installer instructions](../../README.md#5-ros-2-companion).
+The container includes ROS 2 Lyrical and the four PX4 1.16 message types.
+Run the Micro XRCE-DDS Agent separately on the companion with the flight
+controller's configured transport. The monitor uses host networking. Set
+`ROS_DOMAIN_ID` (default 0) to match the agent. The installer saves
+`GROUND_HOST` in `.env`. To change the address, domain or `GROUND_PORT`
+(default 14660), edit `.env` and run `./start.sh`. Use `./stop.sh` to stop
+and `./update.sh` for the latest full release. Updates preserve `.env`.
+
+On a ground station installed from the same release, set `COMPANION_INTERFACE`
+in its `.env` to the ground host's tunnel IPv4 address. Restrict UDP 14660 to
+the companion. Run this from the ground installation directory after setup
+and after ground updates, since the standard ground scripts use only the base
+Compose file.
+
+```bash
+docker compose --env-file defaults.env --env-file .env --env-file release.env \
+  -f compose.yaml -f compose.companion.yaml up -d ground
+```
+
 ## Build
 
 Source ROS 2 in Bash first. Install colcon, ament_cmake and rclpy.
@@ -13,7 +35,7 @@ From the monorepo root, use a separate ROS workspace.
 ```bash
 repo=$PWD
 mkdir -p ~/aero_ws/src
-ln -s "$repo/apps/node" ~/aero_ws/src/aerosentinel_node
+ln -s "$repo/apps/ros" ~/aero_ws/src/aerosentinel_node
 cd ~/aero_ws
 git clone --depth 1 -b release/1.16 https://github.com/PX4/px4_msgs src/px4_msgs
 colcon build --packages-up-to aerosentinel_node
@@ -39,7 +61,7 @@ Run in the same shell as the build.
   ros2 run ros_gz_bridge parameter_bridge '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock' &
   bridge=$!
   trap 'kill "$bridge" "$sim" 2>/dev/null || true' EXIT
-  PYTHONPATH="$repo/apps/ground/src:$PYTHONPATH" python3 "$repo/apps/node/smoke.py"
+  PYTHONPATH="$repo/apps/ground/src:$PYTHONPATH" python3 "$repo/apps/ros/smoke.py"
 )
 ```
 

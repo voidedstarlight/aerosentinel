@@ -1,0 +1,16 @@
+name: aerosentinel-ros
+services:
+  ros:
+    image: ${ROS_IMAGE:?Load release.env}
+    restart: unless-stopped
+    # Discover the companion's PX4 DDS agent on the host network.
+    network_mode: host
+    environment:
+      ROS_DOMAIN_ID: "${ROS_DOMAIN_ID}"
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+    command:
+      - --ros-args
+      - -p
+      - "ground_host:='${GROUND_HOST:?Set GROUND_HOST}'"
+      - -p
+      - "ground_port:=${GROUND_PORT}"

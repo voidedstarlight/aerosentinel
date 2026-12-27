@@ -19,7 +19,7 @@ function paths(app) {
           "package-lock.json",
           "apps/sensor/package.json",
         ]
-      : ["packages/media"]),
+      : app === "ros" ? [] : ["packages/media"]),
   ];
 }
 module.exports = paths;

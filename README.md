@@ -9,6 +9,7 @@ Download the installer for each host from the [latest GitHub release](https://gi
 | Campus server including the React website | [install-manager.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-manager.sh) | Linux amd64 |
 | Sensor node | [install-sensor.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-sensor.sh) | Linux arm64 |
 | Ground station | [install-ground.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ground.sh) | Linux amd64 |
+| ROS 2 companion | [install-ros.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ros.sh) | Linux arm64 |
 
 Use Linux with Docker Engine, a recent Docker Compose plugin, Bash, curl, OpenSSL, flock, tar and GNU coreutils. Sensor and ground hosts also need Python 3. For private releases, export a read-only `GH_TOKEN` and use `gh release download -R voidedstarlight/aerosentinel -p install-manager.sh` with the appropriate filename in place of curl. For private images, authenticate with `docker login ghcr.io`.
 
@@ -114,7 +115,7 @@ New sources inherit `recording_type = None`. To opt in, provide a `preview_track
 
 ### 4. Ground station
 
-For optional read-only PX4 telemetry and local Gazebo testing, see the [ROS 2 companion](apps/node/README.md).
+For optional read-only PX4 telemetry and local Gazebo testing, see the [ROS 2 companion](apps/ros/README.md).
 
 ```bash
 mkdir -m 700 ground && cd ground
@@ -127,6 +128,21 @@ The first install leaves the publisher stopped. Set `VIDEO_DEVICE` and `VIDEO_GI
 ```bash
 docker compose --env-file defaults.env --env-file .env --env-file release.env up -d ground
 ```
+
+### 5. ROS 2 companion
+
+On a 64-bit Raspberry Pi, replace the example address with the ground station's
+IPv4 address on an isolated network or authenticated tunnel.
+
+```bash
+mkdir -m 700 ros && cd ros
+curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ros.sh
+bash install-ros.sh 192.0.2.20
+```
+
+Omit the address to be prompted. The installer pulls the ROS image and starts
+the monitor. No enrollment token is needed. Configure the PX4 DDS agent and
+[enable the ground receiver](apps/ros/README.md#release-installation) separately.
 
 ## Updates
 
@@ -204,7 +220,7 @@ Run `npm run contracts` after changing MQTT validators. Commit regenerated schem
 
 ## Releases
 
-Push a version tag such as `v1.2.3` to release all applications. Pull requests and main branch pushes run verification only. The tag workflow compares each application's build inputs to an earlier reachable release. If unchanged and available in GHCR, the existing image manifest is copied to the new tags. Otherwise the workflow builds the image. Deployment bundles are regenerated even for configuration-only changes.
+Push a version tag such as `v1.2.3` to release all applications. Use `ros-v1.2.3` for a companion-only release and `./update.sh ros-v1.2.3` to install that version on an existing companion. Pull requests and main branch pushes run verification only. The tag workflow compares each application's build inputs to an earlier reachable release. If unchanged and available in GHCR, the existing image manifest is copied to the new tags. Otherwise the workflow builds the image. Deployment bundles are regenerated even for configuration-only changes.
 
 Each release includes standalone installers, `aerosentinel-APP.tar.gz` bundles containing `install.sh` and `update.sh`, and matching `.sha256` files. CI checks bundle generation and Compose configurations. To exercise packaging locally without publishing:
 

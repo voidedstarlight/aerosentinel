@@ -215,6 +215,46 @@ function render(
   return bytes;
 }
 
+class ReportError extends Error {
+  constructor(
+    readonly incidentId: number,
+    readonly attempt: number,
+    readonly stage: string,
+    cause: unknown,
+  ) {
+    super("Incident report generation failed", { cause });
+  }
+}
+
+// Never log model input, response bodies, or raw FFmpeg command output.
+function logFailure(app: FastifyInstance, error: unknown) {
+  const job = error instanceof ReportError ? error : undefined;
+  const cause = job ? job.cause : error;
+  const source =
+    cause instanceof Error && cause.cause instanceof Error
+      ? cause.cause
+      : cause;
+  const reason =
+    cause instanceof Error &&
+    /^(OpenAI HTTP \d{3}|Archive returned \d{3}|Incomplete (analysis|recording)|fetch failed)$/.test(
+      cause.message,
+    )
+      ? cause.message
+      : undefined;
+  app.log.error(
+    {
+      incidentId: job?.incidentId,
+      attempt: job?.attempt,
+      stage: job?.stage ?? "queue",
+      errorType: source instanceof Error ? source.name : "Unknown",
+      code:
+        source instanceof Error && "code" in source ? source.code : undefined,
+      reason,
+    },
+    "Incident report generation failed",
+  );
+}
+
 export async function processReport(archive: Archive, key: string) {
   // A lease allows interrupted jobs to resume after a manager restart.
   const {
@@ -229,6 +269,7 @@ export async function processReport(archive: Archive, key: string) {
     ) RETURNING incident_id,attempts`);
   if (!job) return;
   const params = [job.incident_id, job.attempts];
+  let stage = "metadata";
   try {
     const {
       rows: [incident],
@@ -254,6 +295,7 @@ export async function processReport(archive: Archive, key: string) {
     let size = 0;
     const analyses: string[] = [];
     async function flush() {
+      stage = "openai";
       const result = await analyze(content, key);
       analyses.push(result.analysis);
       content = [...context];
@@ -261,11 +303,12 @@ export async function processReport(archive: Archive, key: string) {
       return result;
     }
     for (const asset of rows) {
+      stage = "archive";
       const path = "captures/" + asset.storage_ref;
       const capture = await (await archive(path)).json();
-      const { images, offsets } = await frames(
-        await archive(path + "/playback"),
-      );
+      const playback = await archive(path + "/playback");
+      stage = "frames";
+      const { images, offsets } = await frames(playback);
       const label = `${asset.asset_id}.mp4 (${capture.type_code}, ${asset.coverage}) from ${capture.started_at} to ${capture.ended_at}, all ${offsets.length} frames`;
       media.push(label);
       for (const [index, data] of images.entries()) {
@@ -302,7 +345,9 @@ export async function processReport(archive: Archive, key: string) {
       );
     }
     const summary = report.summary.replace(/\s+/g, " ");
+    stage = "pdf";
     const pdf = await render(incident, summary, media, report.analysis);
+    stage = "storage";
     await db.query(
       "UPDATE incident_reports SET pdf=$3,summary=$4,retry_at=NULL WHERE incident_id=$1 AND attempts=$2",
       [...params, pdf, summary],
@@ -320,7 +365,7 @@ export async function processReport(archive: Archive, key: string) {
         "Report failed for #" + job.incident_id,
         job.incident_id,
       );
-    throw error;
+    throw new ReportError(job.incident_id, job.attempts, stage, error);
   }
 }
 
@@ -334,11 +379,7 @@ export function startReports(app: FastifyInstance, archive: Archive) {
     try {
       await processReport(archive, key);
     } catch (error) {
-      app.log.error(
-        error instanceof Error && error.message.startsWith("OpenAI HTTP")
-          ? error.message
-          : "Incident report generation failed",
-      );
+      logFailure(app, error);
     } finally {
       busy = false;
     }
