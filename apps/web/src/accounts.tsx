@@ -8,9 +8,11 @@ export async function api(
   path: string,
   body?: unknown,
   method = body ? "POST" : "GET",
+  signal?: AbortSignal,
 ) {
   const res = await fetch("/api/" + path, {
     method,
+    signal,
     headers: { "Content-Type": "application/json", "X-Aerosentinel": "1" },
     body: JSON.stringify(body),
   });

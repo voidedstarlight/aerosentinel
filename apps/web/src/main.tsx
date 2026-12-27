@@ -80,6 +80,43 @@ function ChangeNotice({ go }: { go: (url: string) => void }) {
   );
 }
 
+function DroneBattery() {
+  const [reading, setReading] = useState<{
+    percent: number | null;
+    currentMa: number | null;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    async function refresh() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]);
+      try {
+        const { battery } = await api("drone/battery", undefined, "GET", signal);
+        if (!controller.signal.aborted) setReading(battery);
+      } catch {
+        if (!controller.signal.aborted) setReading(null);
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(refresh, 1000);
+    }
+    refresh();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+  const percent = reading?.percent;
+  const current = reading?.currentMa;
+  return (
+    <div className="battery" style={{
+      background: percent == null ? undefined :
+        `linear-gradient(to right, var(--green) ${percent}%, transparent ${percent}%)`,
+    }}>
+      <strong>{percent == null ? "Unavailable" : `${percent}%`}</strong>
+      <small>{current == null ? "Current unavailable" : `Drawing ${current} mA`}</small>
+    </div>
+  );
+}
+
 function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
@@ -481,10 +518,7 @@ function Website({ user }: { user: Account }) {
             <h2>Drone GPS</h2>
             <Mini kind={mission ? "flight" : "drone"} />
             <h2>Battery</h2>
-            <div className="battery">
-              <strong>{mission ? 72 : 82}%</strong>
-              <small>Drawing {mission ? 1500 : 200} mA</small>
-            </div>
+            <DroneBattery />
             {mission ? (
               <h2>Loiter camera will start recording automatically</h2>
             ) : (

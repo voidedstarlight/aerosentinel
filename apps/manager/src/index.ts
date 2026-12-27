@@ -298,10 +298,21 @@ async function start() {
     return {};
   });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
+  const batterySchema = z.object({
+    percent: z.number().int().min(0).max(100).nullable(),
+    currentMa: z.number().int().nonnegative().nullable(),
+  });
+  type Battery = z.infer<typeof batterySchema>;
   const feeds = new Map<
     string,
-    { socket: WebSocket; status: FeedStatus; updatedAt: string }
+    { socket: WebSocket; status: FeedStatus; updatedAt: string;
+      battery: Battery | null; batteryAt: number }
   >();
+  app.get("/api/drone/battery", async () => {
+    // The drone page has no station selector. Never mix multiple aircraft.
+    const feed = feeds.size === 1 ? feeds.values().next().value : undefined;
+    return { battery: feed && Date.now() - feed.batteryAt < 3500 ? feed.battery : null };
+  });
   async function dashboard(user: User) {
     const nodes = await db.query(
       "SELECT device_id,zone_id,sources,host(ip) ip,last_seen,pending,enabled,enrolled_at,token_expires FROM nodes ORDER BY device_id",
@@ -431,6 +442,8 @@ async function start() {
       const entry = {
         socket,
         status: "off" as FeedStatus,
+        battery: null as Battery | null,
+        batteryAt: 0,
         updatedAt: new Date().toISOString(),
       };
       feeds.set(station, entry);
@@ -451,10 +464,13 @@ async function start() {
         const report = z
           .object({
             status: z.enum(["off", "starting", "live", "interrupted"]),
+            battery: batterySchema.nullish(),
           })
           .safeParse(message);
         if (!report.success) return socket.close(1008, "Invalid feed report");
         arm();
+        entry.battery = report.data.battery ?? null;
+        entry.batteryAt = Date.now();
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;
         entry.updatedAt = new Date().toISOString();

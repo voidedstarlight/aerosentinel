@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(aerosentinel_node)
+find_package(ament_cmake REQUIRED)
+install(PROGRAMS monitor.py DESTINATION lib/${PROJECT_NAME} RENAME monitor)
+ament_package()

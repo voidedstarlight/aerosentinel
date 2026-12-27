@@ -25,7 +25,7 @@ and a deleted sensor. Reload after edits and confirm a second session sees them.
   provisioning and revocation routes. Show the issued token once. Distinguish
   revoked access from deletion and verify state after reload.
 - [ ] **Aircraft and missions.** Expose station and companion connectivity,
-  network, versions, warnings, GPS, battery percentage and current draw.
+  network, versions, warnings and GPS.
   Derive registration, standby and active mission views from server state.
   Replace the preview toggle and fixed incident #85 with the actual mission,
   linked incident, takeoff time and elapsed time. Use fresh GPS for map pins.

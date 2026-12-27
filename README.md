@@ -114,6 +114,8 @@ New sources inherit `recording_type = None`. To opt in, provide a `preview_track
 
 ### 4. Ground station
 
+For optional read-only PX4 telemetry and local Gazebo testing, see the [ROS 2 companion](apps/node/README.md).
+
 ```bash
 mkdir -m 700 ground && cd ground
 curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ground.sh

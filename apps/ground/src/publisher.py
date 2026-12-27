@@ -10,6 +10,7 @@ import ssl
 import subprocess
 
 import httpx
+from companion import Companion
 from whip import send_video
 from aiortc.contrib.media import MediaPlayer
 
@@ -19,7 +20,7 @@ from websockets.exceptions import WebSocketException
 log = logging.getLogger(__name__)
 
 
-async def report_status(endpoint, tls, auth, current_status, changed):
+async def report_status(endpoint, tls, auth, current_status, changed, companion):
     url = endpoint.copy_with(scheme="wss", path="/api/ground/socket", query=None, fragment=None)
     basic = base64.b64encode(":".join(auth).encode()).decode()
     while True:
@@ -28,9 +29,12 @@ async def report_status(endpoint, tls, auth, current_status, changed):
                                additional_headers={"Authorization": "Basic " + basic}) as socket:
                 while True:
                     changed.clear()
-                    await socket.send(json.dumps({"status": current_status()}))
+                    report = {"status": current_status()}
+                    if companion and companion.latest:
+                        report["battery"] = companion.latest.get("battery")
+                    await socket.send(json.dumps(report))
                     try:
-                        await asyncio.wait_for(changed.wait(), timeout=15)
+                        await asyncio.wait_for(changed.wait(), timeout=1 if companion else 15)
                     except TimeoutError:
                         pass
         except (OSError, TimeoutError, WebSocketException) as error:
@@ -115,7 +119,12 @@ async def run():
     stop = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-    reporter = asyncio.create_task(report_status(endpoint, tls, auth, lambda: state, changed))
+    listener = companion = None
+    if host := os.getenv("COMPANION_BIND"):
+        listener, companion = await asyncio.get_running_loop().create_datagram_endpoint(
+            Companion, local_addr=(host, int(os.getenv("COMPANION_PORT", "14660")))
+        )
+    reporter = asyncio.create_task(report_status(endpoint, tls, auth, lambda: state, changed, companion))
     try:
         if os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true":
             try:
@@ -130,6 +139,8 @@ async def run():
             log.info("Ground station ready. FPV publishing is disabled.")
             await stop.wait()
     finally:
+        if listener:
+            listener.close()
         reporter.cancel()
         await asyncio.gather(reporter, return_exceptions=True)
 

@@ -1,0 +1,6 @@
+services:
+  ground:
+    environment:
+      COMPANION_BIND: 0.0.0.0
+    ports:
+      - "${COMPANION_INTERFACE:-127.0.0.1}:14660:14660/udp"
