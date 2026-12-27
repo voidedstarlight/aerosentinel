@@ -171,28 +171,59 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         video.touch()
         self.assertEqual(purethermal.discover(root), device)
 
-    def test_background_and_persistence(self):
+    def thermal_sequence(self, frames):
         detector = purethermal.Detector()
         base = np.full((120, 160), 20, np.float32)
-        cold = base.copy()
-        cold[10:20, 10:15] = 15
-        other = base.copy()
-        other[40:50, 10:15] = 30
         for second in range(30):
             self.assertIsNone(detector.update(base, second))
-        self.assertFalse(detector.history)
-        for i in range(9):
-            self.assertIsNone(detector.update([base, other, cold, other, cold,
-                                               other, cold, other, cold][i], 30 + i / 9))
-        data = detector.update(cold, 31)
-        self.assertEqual(data["temperature_c"], 15)
-        self.assertLess(data["delta_c"], -3)
-        self.assertIsNone(detector.update(cold, 31.1))
-        for i in range(9):
-            self.assertIsNone(detector.update(base, 32 + i / 9))
-        for i in range(4):
-            self.assertIsNone(detector.update(other, 33 + i / 9))
-        self.assertEqual(detector.update(other, 34)["temperature_c"], 30)
+        self.assertEqual(detector.frame_number, 0)
+        events = []
+        for i, regions in enumerate(frames):
+            frame = base.copy()
+            for x, temperature in regions:
+                frame[10:20, x:x + 5] = temperature
+            data = detector.update(frame, 30 + i / 9)
+            if data:
+                events.append((i, data))
+        return events
+
+    def test_stationary_thermal_changes(self):
+        for temperature in (12, 32):
+            for positions in ([10] * 40, [10, 11, 9] * 8, [10] * 6 + [15] * 6):
+                self.assertEqual(self.thermal_sequence(
+                    [[(x, temperature)] for x in positions]), [])
+        self.assertEqual(self.thermal_sequence([[(x, 22)] for x in range(20)]), [])
+        self.assertEqual(self.thermal_sequence([[(x, 30)] for x in range(0, 100, 10)]), [])
+
+    def test_thermal_growth_from_fixed_edge(self):
+        detector = purethermal.Detector()
+        base = np.full((120, 160), 20, np.float32)
+        detector.update(base, 0)
+        for i in range(12):
+            frame = base.copy()
+            frame[10:16+i, 10:14] = 32
+            self.assertIsNone(detector.update(frame, 30 + i / 9))
+
+    def test_thermal_motion_and_rearming(self):
+        # A stronger stationary fixture must not affect the reading or boxes.
+        frames = [[(80, 35), (x, 15)] for x in range(10, 20)]
+        frames += [[(80, 35), (19, 15)]] * 12
+        frames += [[(80, 35), (x, 15)] for x in range(20, 30)]
+        frames += [[(80, 35)]] * 5
+        frames += [[(80, 35), (x, 30)] for x in range(10, 15)]
+        events = self.thermal_sequence(frames)
+        self.assertEqual([i for i, _ in events], [4, 41])
+        self.assertEqual(events[0][1]["temperature_c"], 15)
+        self.assertLess(events[0][1]["delta_c"], -3)
+        self.assertEqual(events[1][1]["temperature_c"], 30)
+        for _, data in events:
+            self.assertEqual(len(data["bounding_boxes"]), 1)
+            self.assertEqual(data["bounding_boxes"][0]["x"], 14/160)
+
+    def test_thermal_motion_requires_persistence(self):
+        frames = [[(x, 30)] if x % 2 == 0 else [] for x in range(10, 19)]
+        self.assertEqual([i for i, _ in self.thermal_sequence(frames)], [8])
+        self.assertEqual(self.thermal_sequence(frames[:7] + [[]] * 6 + frames[:7]), [])
 
     async def test_shared_preview_limits_before_render(self):
         source = Basler()
@@ -298,7 +329,8 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             source = purethermal.PureThermal()
             clock.monotonic.side_effect = [0, 29] + [30] * 9
             camera = capture.return_value
-            camera.read.side_effect = ([(True, base)] * 6 + [(True, warm)] * 5
+            camera.read.side_effect = ([(True, base)] * 6 + [(True, np.roll(warm, x, axis=1))
+                                          for x in range(-4, 1)]
                                        + [asyncio.CancelledError()])
             with self.assertRaises(asyncio.CancelledError):
                 await source.monitor(self.node.raise_incident)
@@ -315,7 +347,7 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             {"x": 60/160, "y": 20/120, "width": 10/160, "height": 20/120}
         ])
         self.assertFalse(event["mock"])
-        self.assertEqual(event["rule_revision"], "thermal-human-v1")
+        self.assertEqual(event["rule_revision"], "thermal-human-v2")
 
     def test_http_offline(self):
         with (patch("sensor.installed_sources", return_value=[]),

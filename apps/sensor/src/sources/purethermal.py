@@ -4,6 +4,7 @@ import array
 import asyncio
 import fcntl
 import logging
+import math
 import os
 import re
 import struct
@@ -11,6 +12,7 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -44,11 +46,89 @@ def discover(directory):
                  and path.exists()), None)
 
 
+class Region(NamedTuple):
+    x: float
+    y: float
+    width: int
+    height: int
+    warm: bool
+
+
+class ThermalTrack:
+    """One warm or cool region in the last nine detector frames."""
+
+    def __init__(self, warm):
+        self.warm = warm
+        self.points = deque()
+        self.reported = False
+
+    def moving(self):
+        if len(self.points) < 5:
+            return False
+        _, first = self.points[0]
+        _, last = self.points[-1]
+        dx, dy = last.x - first.x, last.y - first.y
+        distance = math.hypot(dx, dy)
+        if distance < 4:
+            return False
+        # Discount center shifts explained by growth from a fixed edge.
+        shift_x = max(0, abs(dx) - abs(last.width - first.width) / 2)
+        shift_y = max(0, abs(dy) - abs(last.height - first.height) / 2)
+        if math.hypot(shift_x, shift_y) < 2:
+            return False
+        # Require an intermediate position along the path. A light switching
+        # off as another switches on must not count as a single moving blob.
+        for _, point in self.points:
+            progress = ((point.x - first.x) * dx + (point.y - first.y) * dy) / distance
+            if 1.5 <= progress <= distance - 1.5:
+                return True
+        return False
+
+
 class Detector:
     def __init__(self):
         self.background = None
-        self.history = deque(maxlen=9)
-        self.active = False
+        self.frame_number = 0
+        self.tracks = []
+        self.last_update = None
+
+    def track(self, candidates, now):
+        if self.last_update is not None and now - self.last_update > 1:
+            self.tracks.clear()
+        self.last_update = now
+        self.frame_number += 1
+        n = self.frame_number
+        # Retire tracks after five missed frames, including reported tracks.
+        self.tracks = [t for t in self.tracks if n - t.points[-1][0] <= 5]
+        pairs = []
+        for track in self.tracks:
+            while track.points[0][0] <= n - 9:
+                track.points.popleft()
+            _, last = track.points[-1]
+            for index, current in candidates.items():
+                distance = math.hypot(current.x - last.x, current.y - last.y)
+                if current.warm == track.warm and distance <= 6:
+                    pairs.append((distance, index, track))
+
+        # Associate nearest regions one-to-one before starting new tracks.
+        matches = {}
+        used = set()
+        for _, index, track in sorted(pairs, key=lambda pair: pair[0]):
+            if index not in matches and track not in used:
+                matches[index] = track
+                used.add(track)
+
+        moving = []
+        for index, current in candidates.items():
+            track = matches.get(index)
+            if track is None:
+                track = ThermalTrack(current.warm)
+                self.tracks.append(track)
+            track.points.append((n, current))
+            if not track.reported and track.moving():
+                track.reported = True
+                moving.append(index)
+        return moving
 
     def update(self, frame, now):
         if self.background is None:
@@ -71,29 +151,23 @@ class Detector:
 
         closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
         _, labels, stats, _ = cv2.connectedComponentsWithStats(closed)
-        candidates = np.zeros_like(mask)
+        candidates = {}
         for index, (x, y, width, height, area) in enumerate(stats[1:], 1):
             if area >= 12 and height >= 6 and 1.2 <= height / width <= 5:
                 region = np.s_[y:y + height, x:x + width]
-                candidates[region] |= (labels[region] == index) & mask[region]
+                pixels = (labels[region] == index) & (mask[region] != 0)
+                if not pixels.any():
+                    continue
+                warm = delta[region][pixels].mean() > 0
+                candidates[index] = Region(x + width / 2, y + height / 2, width, height, warm)
 
-        # Allow small movements without counting unrelated blobs across the scene.
-        self.history.append(cv2.dilate(candidates, np.ones((9, 9), np.uint8)))
-        if len(self.history) < 9:
+        regions = self.track(candidates, now)
+        if not regions:
             return None
-        confirmed = np.sum(self.history, axis=0) >= 5
-        if not confirmed.any():
-            self.active = False
-            return None
-        matched = confirmed & (candidates != 0)
-        if self.active or not matched.any():
-            return None
-
-        self.active = True
+        matched = np.isin(labels, regions) & (mask != 0)
         # Use the strongest signed departure and its pre-update background.
         y, x = np.unravel_index(np.argmax(np.abs(delta) * matched), frame.shape)
         height, width = frame.shape
-        regions = np.unique(labels[matched])
         boxes = []
         for region in regions:
             left, top, w, h, _ = map(int, stats[region])
@@ -161,7 +235,7 @@ class PureThermal(Source):
                     frame = await loop.run_in_executor(worker, self.read)
                     data = detector.update(frame, time.monotonic())
                     self.latest = (time.monotonic_ns(), frame)
-                    if detector.history:
+                    if detector.frame_number:
                         self.status = "ready"
                     if data is not None:
                         raise_incident(
@@ -169,7 +243,7 @@ class PureThermal(Source):
                             source_type="thermal",
                             observation_type="thermal.temperature_anomaly",
                             data=data,
-                            rule_revision="thermal-human-v1",
+                            rule_revision="thermal-human-v2",
                         )
             finally:
                 await loop.run_in_executor(worker, self.camera.release)

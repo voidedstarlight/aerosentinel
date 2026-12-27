@@ -98,8 +98,16 @@ the thermal source is absent from health reports.
 Keep the scene clear during the first 30 seconds while `purethermal` reports
 `starting`. The detector expects 160×120 Y16 frames with TLinear at 0.01 K.
 It checks for upright regions at least 3 °C warmer or cooler than the adaptive
-background in five of nine frames. One continuous detection produces one
-`thermal-human-v1` observation with the peak confirmed surface temperature.
+background in at least five of the last nine frames. It matches warm and cool
+regions separately, linking centers up to six pixels apart. A track must move
+at least four pixels with an intermediate position along its path. At least
+two pixels of movement must remain after discounting changes in region size.
+Stationary temperature changes alone do not trigger an incident.
+
+Each track can trigger once, even if it stops and starts moving again.
+Five missed frames or a capture gap over one second end the track.
+The `thermal-human-v2` observation includes only newly confirmed moving
+regions and the temperature at their strongest absolute departure from background.
 This is a possible activity alert. Test detection distances and false alarms
 at each mounting location.
 
