@@ -20,6 +20,21 @@ test("sample at 2/8/2 FPS around the recording trigger", () => {
   );
 });
 
+test("FFmpeg extracts all 101 samples when the final frame starts another interval", async () => {
+  const clip = execFileSync("ffmpeg", [
+    "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=8",
+    "-frames:v", "281", "-movflags", "frag_keyframe+empty_moov",
+    "-c:v", "libx264", "-bf", "0", "-f", "mp4", "pipe:1",
+  ]);
+  const { images, offsets } = await load("reports").frames(new Response(clip), 4.999);
+  assert.equal(images.length, 101);
+  assert.deepEqual(offsets, [
+    ...Array.from({ length: 10 }, (_, i) => i / 2),
+    ...Array.from({ length: 40 }, (_, i) => 5 + i / 8),
+    ...Array.from({ length: 51 }, (_, i) => 10 + i / 2),
+  ]);
+});
+
 test("invalid references expose safe diagnostic codes", () => {
   const { validateReferences } = load("assessment");
   for (const [id, code] of [

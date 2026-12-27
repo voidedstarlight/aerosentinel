@@ -88,7 +88,19 @@ export function sampleFrames(timestamps: number[], triggerSeconds: number) {
   return { indices, offsets };
 }
 
-async function frames(response: Response, triggerSeconds: number) {
+// FFmpeg can reject a flat sum after 100 terms. Balance the expression
+// so parser depth grows logarithmically with the number of selected frames.
+function frameSelection(indices: number[]): string {
+  function sum(start: number, end: number): string {
+    if (end - start === 1) return `eq(n,${indices[start]})`;
+    const middle = Math.floor((start + end) / 2);
+    return `(${sum(start, middle)}+${sum(middle, end)})`;
+  }
+  if (!indices.length) throw Error("Incomplete recording");
+  return sum(0, indices.length);
+}
+
+export async function frames(response: Response, triggerSeconds: number) {
   const dir = await mkdtemp(join(tmpdir(), "incident-"));
   try {
     const path = join(dir, "clip.mp4");
@@ -117,8 +129,7 @@ async function frames(response: Response, triggerSeconds: number) {
         Number(frame.best_effort_timestamp_time),
     );
     const { indices, offsets } = sampleFrames(timestamps, triggerSeconds);
-    if (!indices.length) throw Error("Incomplete recording");
-    const select = indices.map((index) => `eq(n,${index})`).join("+");
+    const select = frameSelection(indices);
     await promisify(execFile)(
       "ffmpeg",
       [
