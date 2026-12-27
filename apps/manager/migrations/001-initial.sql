@@ -114,3 +114,81 @@ INSERT INTO campus_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
 ALTER TABLE incident_reports ADD COLUMN IF NOT EXISTS assessment jsonb;
 ALTER TABLE incidents ALTER COLUMN priority SET DEFAULT 'Undetermined';
 UPDATE incidents SET priority='Moderate' WHERE priority='Medium';
+
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS latest_at timestamptz;
+UPDATE incidents SET latest_at=coalesce((observation->>'observed_at')::timestamptz,received_at)
+WHERE latest_at IS NULL;
+CREATE INDEX IF NOT EXISTS incident_window ON incidents ((observation->>'zone_id'),latest_at)
+WHERE status='Open';
+
+CREATE TABLE IF NOT EXISTS observations (
+  incident_id integer REFERENCES incidents ON DELETE CASCADE,
+  version integer NOT NULL,
+  device_id text REFERENCES nodes ON UPDATE CASCADE ON DELETE SET NULL,
+  event_id text NOT NULL,
+  observation jsonb NOT NULL,
+  PRIMARY KEY (incident_id,version), UNIQUE(device_id,event_id)
+);
+INSERT INTO observations SELECT id,1,device_id,event_id,observation FROM incidents ON CONFLICT DO NOTHING;
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS source_name text,
+  ADD COLUMN IF NOT EXISTS title text,
+  ADD COLUMN IF NOT EXISTS started_at timestamptz,
+  ADD COLUMN IF NOT EXISTS ended_at timestamptz;
+UPDATE assets SET source_name=asset_id WHERE source_name IS NULL;
+ALTER TABLE incident_events ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='incident_reports'::regclass AND attname='version') THEN
+    ALTER TABLE incident_reports DROP CONSTRAINT incident_reports_pkey,
+      ADD COLUMN version integer NOT NULL DEFAULT 1, ADD PRIMARY KEY(incident_id,version);
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION accept_observation(payload jsonb)
+RETURNS TABLE(id integer, created boolean, merged boolean) LANGUAGE plpgsql AS $$
+DECLARE
+  device text := payload->>'device_id';
+  zone text := payload->>'zone_id';
+  event_key text := payload->>'event_id';
+  observed timestamptz := (payload->>'observed_at')::timestamptz;
+  prior observations%ROWTYPE;
+  target integer;
+  revision integer;
+BEGIN
+  -- Serialize decisions even when the zone has no existing incident to lock.
+  PERFORM pg_advisory_xact_lock(hashtext(zone));
+  SELECT * INTO prior FROM observations o WHERE o.device_id=device AND o.event_id=event_key;
+  IF FOUND THEN
+    IF prior.observation=payload THEN RETURN QUERY SELECT prior.incident_id,false,false; END IF;
+    RETURN;
+  END IF;
+  PERFORM 1 FROM nodes n WHERE n.device_id=device AND n.zone_id=zone AND enabled FOR SHARE;
+  IF NOT FOUND THEN RETURN; END IF;
+  SELECT i.id INTO target FROM incidents i
+    WHERE i.status='Open' AND i.observation->>'zone_id'=zone
+      AND i.observation->>'mock'='false' AND payload->>'mock'='false'
+      AND i.latest_at BETWEEN observed-interval '2 minutes' AND observed+interval '2 minutes'
+    ORDER BY abs(extract(epoch FROM i.latest_at-observed)),i.id DESC LIMIT 1 FOR UPDATE;
+  IF FOUND THEN
+    UPDATE incidents i SET latest_at=greatest(latest_at,observed),version=version+1
+      WHERE i.id=target RETURNING version INTO revision;
+  ELSE
+    INSERT INTO incidents(device_id,event_id,observation,latest_at)
+      VALUES(device,event_key,payload,observed) RETURNING incidents.id,version INTO target,revision;
+  END IF;
+  INSERT INTO observations VALUES(target,revision,device,event_key,payload);
+  INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
+    VALUES(target,CASE WHEN revision=1 THEN 'incident.raised' ELSE 'observation.merged' END,
+      observed,device,CASE WHEN revision=1 THEN 'raised' ELSE 'merged-'||revision END,revision);
+  INSERT INTO assets(incident_id,asset_id,source_name,version,title)
+    SELECT target,CASE WHEN revision=1 THEN name ELSE revision||'.'||name END,name,revision,
+      (SELECT src->>'recording_title' FROM nodes n, jsonb_array_elements(n.system_info->'sources') src
+       WHERE n.device_id=device AND src->>'name'=name LIMIT 1)
+    FROM jsonb_array_elements_text(payload->'asset_ids') name ON CONFLICT DO NOTHING;
+  IF payload->>'mock'='false' THEN
+    INSERT INTO incident_reports(incident_id,version) VALUES(target,revision);
+  END IF;
+  RETURN QUERY SELECT target,true,revision>1;
+END $$;

@@ -58,6 +58,7 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         for manifest in manifests:
             info = json.loads(manifest.read_text())
             self.assertEqual(info["coverage"], "complete")
+            self.assertEqual(info["title"], {"basler": "Visible-light recording", "purethermal": "Thermal recording"}[info["source"]])
             self.assertEqual(info["start"], iso(100 + int(info["event"]) / FPS - PRE))
             with av.open(str(manifest.with_suffix(".mp4"))) as video:
                 self.assertEqual(video.duration, (PRE + POST) * 1_000_000)

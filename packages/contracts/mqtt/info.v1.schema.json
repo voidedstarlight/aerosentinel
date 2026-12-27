@@ -48,6 +48,18 @@
             "type": "string",
             "pattern": "^[a-zA-Z0-9_-]{1,64}$"
           },
+          "recording_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "description": {
             "type": "string",
             "minLength": 1,

@@ -108,7 +108,8 @@ class Node:
             "version": os.getenv("SENSOR_VERSION") or json.loads(package.read_text())["version"],
             "cpu_count": psutil.cpu_count(logical=True),
             "memory_total_bytes": psutil.virtual_memory().total,
-            "sources": [{"name": s.name, "description": s.description} for s in self.sources],
+            "sources": [{"name": s.name, "description": s.description,
+                         "recording_title": s.recording_title} for s in self.sources],
         }
 
     def metrics(self):

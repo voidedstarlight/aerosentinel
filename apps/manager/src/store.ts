@@ -107,6 +107,7 @@ export const infoSchema = z.object({
     .array(
       z.object({
         name: identifier,
+        recording_title: z.string().trim().min(1).max(100).nullish(),
         description: z.string().min(1).max(128),
       }),
     )
@@ -247,30 +248,12 @@ export async function ingest(topic: string, payload: Buffer) {
   }
   if (kind !== "events") throw Error("Unknown topic");
   const event = eventSchema.parse(body);
-  // One statement commits the observation and its references together.
-  const result = await db.query(
-    `
-    WITH added AS (
-      INSERT INTO incidents(device_id,event_id,observation)
-      SELECT device_id,$2,$3 FROM nodes WHERE device_id=$1 AND zone_id=$4 AND enabled
-      ON CONFLICT DO NOTHING RETURNING id
-    ), raised AS (
-      INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
-      SELECT id,'incident.raised',($3::jsonb->>'observed_at')::timestamptz,$1,'raised' FROM added
-    ), refs AS (
-      INSERT INTO assets(incident_id,asset_id)
-      SELECT id,unnest($5::text[]) FROM added ON CONFLICT DO NOTHING
-    )
-    SELECT id, true AS created FROM added UNION ALL
-    SELECT id, false AS created FROM incidents WHERE device_id=$1 AND event_id=$2 AND observation=$3::jsonb
-  `,
-    [device, event.event_id, event, event.zone_id, event.asset_ids],
-  );
+  const result = await db.query("SELECT * FROM accept_observation($1::jsonb)", [event]);
   if (!result.rowCount)
     throw Error("Unknown node, zone mismatch or conflicting event");
-  const { id, created } = result.rows[0];
+  const { id, created, merged } = result.rows[0];
   if (created && !event.mock)
-    broadcast("incidents", "New incident #" + id + " from " + device, id);
+    broadcast("incidents", (merged ? "Observation merged into #" : "New incident #") + id + " from " + device, id);
   return acknowledgmentSchema.parse({
     device_id: device,
     event_id: event.event_id,

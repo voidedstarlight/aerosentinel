@@ -20,6 +20,7 @@ test("confirmed mission persists and all verified clips produce one incident PDF
     clip,
   ]);
   const pg = new PGlite();
+  t.after(() => pg.close());
   await pg.exec(fs.readFileSync("migrations/001-initial.sql", "utf8"));
   t.mock.method(load("store").db, "query", async (...args) => {
     const result = await pg.query(...args);
@@ -168,8 +169,16 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     assert.equal(
       JSON.parse(body).input[0].content.filter((c) => c.type === "input_image")
         .length,
-      34,
+      incident.merged.length ? 51 : 34,
     );
+    if (incident.merged.length) {
+      assert.deepEqual(
+        incident.previous_report,
+        load("assessment").assessmentSchema.parse(report),
+      );
+      assert.match(JSON.parse(body).instructions, /Correct any past claims/);
+      assert.deepEqual(incident.merged[0].asset_ids, ["2.day"]);
+    }
     if (calls === 1)
       return Response.json(
         { error: { code: "credit_balance_exhausted", message: "private" } },
@@ -183,7 +192,17 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
           content: [
             {
               type: "output_text",
-              text: JSON.stringify(report),
+              text: JSON.stringify(
+                incident.merged.length
+                  ? {
+                      ...report,
+                      media_analysis: [
+                        ...report.media_analysis,
+                        { ...report.media_analysis[0], asset_id: "2.day" },
+                      ],
+                    }
+                  : report,
+              ),
             },
           ],
         },
@@ -232,6 +251,136 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     await run();
     assert.equal((await app.inject(url)).json().priority, expected);
   }
+  await pg.exec(`UPDATE incidents SET latest_at='2026-01-01T00:00:00Z';
+    INSERT INTO nodes(device_id,zone_id,ip) VALUES ('cam2','west','127.0.0.1')`);
+  const merge = async (event_id, time) =>
+    (
+      await pg.query("SELECT * FROM accept_observation($1)", [
+        {
+          device_id: "cam2",
+          zone_id: "west",
+          event_id,
+          observed_at: "2026-01-01T00:" + time + "Z",
+          type: "visible.person_detected",
+          source_id: "day",
+          asset_ids: ["day"],
+          mock: false,
+          upload_hash: "private",
+          data: { count: 1 },
+        },
+      ])
+    ).rows[0];
+  assert.deepEqual(await merge("second", "02:00"), {
+    id: 1,
+    created: true,
+    merged: true,
+  });
+  assert.equal((await merge("second", "02:00")).created, false);
+  await run();
+  assert.equal(calls, 4);
+  await ready("2.day");
+  await run();
+  const updated = (await app.inject(url)).json();
+  assert.deepEqual(
+    updated.reports.map((r) => r.version),
+    [2, 1],
+  );
+  assert.equal(updated.media.length, 3);
+  assert(!JSON.stringify(updated).includes("private"));
+  const pages = async (version) =>
+    execFileSync("pdftotext", ["-", "-"], {
+      input: (await app.inject(url + "/report.pdf?version=" + version))
+        .rawPayload,
+      encoding: "utf8",
+    })
+      .split("\f")
+      .filter((p) => p.trim());
+  const old = await pages(1);
+  assert(old.length > 1);
+  for (const page of old)
+    assert(
+      page.includes(
+        "An updated report with new evidence for this incident is available.",
+      ),
+    );
+  assert(!(await pages(2)).join("").includes("An updated report"));
+  assert.equal((await merge("third", "04:00")).id, 1);
+  assert.equal((await merge("late", "03:00")).id, 1);
+  assert.equal((await merge("fourth", "06:00")).id, 1);
+  assert.equal((await merge("fifth", "08:01")).id, 2);
   await app.close();
-  await pg.close();
+});
+
+test("merged recordings retain per-event authorization, identity and source titles", async (t) => {
+  const { randomUUID, createHash } = require("node:crypto");
+  const pg = new PGlite();
+  const app = require("fastify")();
+  t.after(async () => {
+    await app.close();
+    await pg.close();
+  });
+  const migration = fs.readFileSync("migrations/001-initial.sql", "utf8");
+  await pg.exec(migration);
+  t.mock.method(load("store").db, "query", async (...args) => {
+    const result = await pg.query(...args);
+    return { ...result, rowCount: result.affectedRows || result.rows.length };
+  });
+  await pg.exec(`INSERT INTO nodes(device_id,zone_id,ip,system_info) VALUES
+    ('a','gate','127.0.0.1','{"sources":[{"name":"basler","recording_title":"Visible-light recording"}]}'),
+    ('b','yard','127.0.0.2',null)`);
+  const first = randomUUID(),
+    second = randomUUID();
+  const add = async (event_id, key, device_id = "a") =>
+    (
+      await pg.query("SELECT * FROM accept_observation($1)", [
+        {
+          device_id,
+          zone_id: device_id === "a" ? "gate" : "yard",
+          event_id,
+          observed_at: "2026-02-01T12:00:00Z",
+          mock: false,
+          asset_ids: ["basler"],
+          upload_hash: createHash("sha256").update(key).digest("hex"),
+        },
+      ])
+    ).rows[0].id;
+  const one = "1".repeat(64),
+    two = "2".repeat(64);
+  assert.equal(await add(first, one), 1);
+  assert.equal(await add(second, two), 1);
+  assert.equal(await add(randomUUID(), one, "b"), 2);
+  await pg.exec(migration);
+  load("recordings").recordingRoutes(app);
+  load("incidents").incidentRoutes(app);
+  const probe = (event, key, coverage = "complete") =>
+    app.inject({
+      method: "POST",
+      url: "/api/recordings",
+      query: {
+        event,
+        device: "a",
+        source: "basler",
+        kind: "fixed_visible",
+        coverage,
+      },
+      headers: {
+        authorization: "Bearer " + key,
+        "content-type": "application/octet-stream",
+      },
+      payload: Buffer.alloc(0),
+    });
+  assert.equal((await probe(second, one)).statusCode, 403);
+  assert.equal((await probe(second, two, "failed")).json().state, "Failed");
+  assert.equal((await probe(first, one)).json().state, "Pending");
+  const detail = (await app.inject("/api/incidents/1")).json();
+  assert.deepEqual(
+    detail.media.map((m) => [m.name, m.title, m.state]),
+    [
+      ["basler", "Visible-light recording", "Pending"],
+      ["2.basler", "Visible-light recording", "Failed"],
+    ],
+  );
+  assert.equal(detail.observations.length, 2);
+  await pg.exec("UPDATE incidents SET status='Closed' WHERE id=1");
+  assert.equal(await add(randomUUID(), one), 3);
 });

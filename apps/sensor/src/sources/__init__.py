@@ -8,6 +8,7 @@ class Source(ABC):
     mock = False
     streamable = False
     recording_type = None
+    recording_title: str | None = None
     aspect_ratio: float | None = None
     status = "ready"
     stream = "idle"

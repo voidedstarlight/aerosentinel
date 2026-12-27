@@ -191,6 +191,12 @@ export function renderReport(
   list([...r.evidence_limitations, ...r.outstanding_questions]);
   heading("Evidence register");
   line("observation · " + o.source_id + " · " + o.observed_at);
+  for (const item of incident.merged)
+    line(
+      [item.evidence_id, item.type, item.source_id, item.observed_at].join(
+        " · ",
+      ),
+    );
   list(media);
   if (incident.campus_context)
     line("campus_context · Staff-provided background");

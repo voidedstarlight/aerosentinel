@@ -97,7 +97,8 @@ class Recordings:
         uid = event["event_id"]
         name = camera.source.name
         path = self.folder / f"{uid}-{name}.mp4"
-        meta = dict(event=uid, source=name, kind=camera.source.recording_type, key=key)
+        meta = dict(event=uid, source=name, kind=camera.source.recording_type,
+                    title=camera.source.recording_title or name, key=key)
         try:
             await asyncio.sleep(max(0, now + POST - time.monotonic()))
             _, frames = camera.windows.pop(uid)

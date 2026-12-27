@@ -14,6 +14,7 @@ const query = z.object({
   event: z.uuid(),
   device: deviceId,
   source: identifier,
+  title: z.string().trim().min(1).max(100).optional(),
   kind: z.enum(["fixed_visible", "fixed_thermal"]),
   coverage: z.enum(["complete", "partial", "failed"]),
   start: z.iso.datetime({ offset: true }).optional(),
@@ -89,19 +90,31 @@ export async function transition(
   ref?: string,
   checksum?: string,
   coverage?: string,
+  capture?: z.infer<typeof query>,
 ) {
   const result = await db.query(
     `WITH changed AS (
     UPDATE assets SET state=$3,storage_ref=coalesce($4,storage_ref),
-      checksum=coalesce($5,checksum),coverage=coalesce($6,coverage)
+      checksum=coalesce($5,checksum),coverage=coalesce($6,coverage),
+      title=coalesce($7,title),started_at=coalesce($8,started_at),ended_at=coalesce($9,ended_at)
     WHERE incident_id=$1 AND asset_id=$2 AND state<>$3 AND state IN ('Pending','Processing')
-    RETURNING incident_id,asset_id), queued AS (
-    INSERT INTO incident_reports(incident_id) SELECT incident_id FROM changed WHERE $3='Ready'
+    RETURNING incident_id,asset_id,version), queued AS (
+    INSERT INTO incident_reports(incident_id,version) SELECT incident_id,version FROM changed WHERE $3='Ready'
     ON CONFLICT DO NOTHING)
-    INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
-    SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3 FROM changed
+    INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
+    SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3,version FROM changed
     ON CONFLICT DO NOTHING`,
-    [id, name, state, ref, checksum, coverage],
+    [
+      id,
+      name,
+      state,
+      ref,
+      checksum,
+      coverage,
+      capture?.title,
+      capture?.start,
+      capture?.end,
+    ],
   );
   if (result.rowCount)
     broadcast(
@@ -131,9 +144,9 @@ export function recordingRoutes(app: FastifyInstance) {
           !key ||
           !(
             await db.query(
-              `SELECT 1 FROM incidents i JOIN nodes n USING(device_id)
-        JOIN assets a ON a.incident_id=i.id WHERE n.enabled AND i.device_id=$1 AND i.event_id=$2
-        AND a.asset_id=$3 AND i.observation->>'upload_hash'=$4`,
+              `SELECT 1 FROM observations i JOIN nodes n USING(device_id)
+        JOIN assets a ON a.incident_id=i.incident_id AND a.version=i.version WHERE n.enabled AND i.device_id=$1 AND i.event_id=$2
+        AND a.source_name=$3 AND i.observation->>'upload_hash'=$4`,
               [q.device, q.event, q.source, hash(key)],
             )
           ).rowCount
@@ -146,15 +159,23 @@ export function recordingRoutes(app: FastifyInstance) {
       const {
         rows: [item],
       } = await db.query(
-        `SELECT i.id,i.observation->>'observed_at' triggered,state
-      FROM incidents i JOIN assets a ON a.incident_id=i.id
-      WHERE i.device_id=$1 AND event_id=$2 AND asset_id=$3`,
+        `SELECT i.incident_id id,a.asset_id,i.observation->>'observed_at' triggered,state
+      FROM observations i JOIN assets a ON a.incident_id=i.incident_id AND a.version=i.version
+      WHERE i.device_id=$1 AND event_id=$2 AND source_name=$3`,
         [q.device, q.event, q.source],
       );
       if (!item) return res.code(404).send();
       if (item.state !== "Pending") return { state: item.state };
       if (q.coverage === "failed") {
-        await transition(item.id, q.source, "Failed");
+        await transition(
+          item.id,
+          item.asset_id,
+          "Failed",
+          undefined,
+          undefined,
+          undefined,
+          q,
+        );
         return { state: "Failed" };
       }
       const bytes = req.body;
@@ -186,11 +207,12 @@ export function recordingRoutes(app: FastifyInstance) {
       await upload(id, bytes, checksum);
       await transition(
         item.id,
-        q.source,
+        item.asset_id,
         "Processing",
         id,
         checksum,
         q.coverage,
+        q,
       );
       return { state: "Processing" };
     },
@@ -202,13 +224,34 @@ export function recordingRoutes(app: FastifyInstance) {
     busy = true;
     try {
       const { rows } = await db.query(
-        "SELECT * FROM assets WHERE state='Processing'",
+        `SELECT * FROM assets WHERE state='Processing'
+         UNION ALL (SELECT * FROM assets WHERE state='Ready' AND started_at IS NULL
+           AND storage_ref IS NOT NULL LIMIT 5)`,
       );
       for (const a of rows) {
         try {
           const capture = await (
             await archive("captures/" + a.storage_ref)
           ).json();
+          // Older installations kept clip times only in the archive.
+          if (a.state === "Ready") {
+            await db.query(
+              `UPDATE assets SET started_at=$3,ended_at=$4,title=coalesce(title,$5)
+               WHERE incident_id=$1 AND asset_id=$2`,
+              [
+                a.incident_id,
+                a.asset_id,
+                capture.started_at,
+                capture.ended_at,
+                capture.type_code === "fixed_thermal"
+                  ? "Thermal recording"
+                  : capture.type_code === "fixed_visible"
+                    ? "Visible-light recording"
+                    : null,
+              ],
+            );
+            continue;
+          }
           const state = capture.files
             .reverse()
             .find(
@@ -239,7 +282,10 @@ export function recordingRoutes(app: FastifyInstance) {
   app.addHook("onClose", async () => clearInterval(timer));
   app.get("/api/incidents/:id/media/:name", async (req, res) => {
     const { id, name } = z
-      .object({ id: incidentId, name: identifier })
+      .object({
+        id: incidentId,
+        name: z.string().regex(/^(?:[0-9]+\.)?[a-zA-Z0-9_-]{1,64}$/),
+      })
       .parse(req.params);
     const { rows } = await db.query(
       "SELECT storage_ref FROM assets WHERE incident_id=$1 AND asset_id=$2 AND state='Ready'",

@@ -73,6 +73,8 @@ type Detail = {
   device_id: string | null;
   longitude: number | null;
   latitude: number | null;
+  reports: { version: number; summary: string }[];
+  observations: Detail["observation"][];
   observation: {
     observed_at: string;
     source_id: string;
@@ -94,7 +96,14 @@ type Detail = {
     content: string;
     created_at: string;
   }[];
-  media: { name: string; state: string; coverage: string | null }[];
+  media: {
+    title: string | null;
+    start: string | null;
+    end: string | null;
+    name: string;
+    state: string;
+    coverage: string | null;
+  }[];
 };
 function measurement(key: string, value: unknown) {
   const label = key.replace(/_(c|dbfs|ms|db|ratio)$/, "").replaceAll("_", " ");
@@ -111,19 +120,25 @@ function measurement(key: string, value: unknown) {
     .join(" ");
 }
 const labels: Record<string, string> = {
+  "observation.merged": "Observation merged",
   "mission.requested": "Drone mission requested (mock)",
   "incident.raised": "Incident triggered",
   "recording.processing": "Recording uploaded",
   "recording.ready": "Recording available",
   "recording.failed": "Recording failed",
 };
+const clipTime = (value: string) =>
+  new Date(value).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+
 function reportStatus(c: Detail) {
-  if (!c.media.length) return "No recordings available.";
-  if (c.media.some((m) => m.state === "Failed"))
-    return "Report unavailable because a recording failed.";
   if (c.report === "disabled") return "Report generation is not configured.";
   if (c.report === "failed") return "Report generation failed.";
-  if (c.media.some((m) => m.state !== "Ready"))
+  if (c.media.some((m) => m.state === "Pending" || m.state === "Processing"))
     return "Waiting for all recordings to be verified…";
   return c.report === "unqueued"
     ? "No report available."
@@ -213,15 +228,26 @@ export function Details({
         {failed && <p role="alert">Refresh failed. Showing last known data.</p>}
         {error && <p role="alert">{error}</p>}
         <p>
-          {incidentTitle(observation.type)}:{" "}
-          {Object.entries(observation.data)
-            .filter(([, v]) => typeof v === "number")
-            .sort(([a], [b]) => {
-              const order = (key: string) => key === "delta_c" ? 0 : key === "threshold_c" ? 1 : 2;
-              return order(a) - order(b);
-            })
-            .map(([k, v]) => measurement(k, v))
-            .join(" · ")}
+          {(c.observations.length ? c.observations : [observation]).map(
+            (observation, index) => (
+              <span key={index}>
+                {index > 0 && " · "}
+                {incidentTitle(observation.type)}
+                {Object.values(observation.data).some(
+                  (v) => typeof v === "number",
+                ) && ": "}
+                {Object.entries(observation.data)
+                  .filter(([, v]) => typeof v === "number")
+                  .sort(([a], [b]) => {
+                    const order = (key: string) =>
+                      key === "delta_c" ? 0 : key === "threshold_c" ? 1 : 2;
+                    return order(a) - order(b);
+                  })
+                  .map(([k, v]) => measurement(k, v))
+                  .join(" · ")}
+              </span>
+            ),
+          )}
         </p>
         <button disabled={busy} onClick={() => mission.current?.showModal()}>
           Request drone mission
@@ -269,20 +295,23 @@ export function Details({
         </section>
         <section>
           <h3>Incident report</h3>
-          {c.report === "ready" ? (
-            <>
-              <p>{c.summary}</p>
+          {c.report !== "ready" && <p role="status">{reportStatus(c)}</p>}
+          {c.reports.map((report, index) => (
+            <details key={report.version} open={index === 0}>
+              <summary>
+                Report version {report.version}
+                {index === 0 && " · Latest"}
+              </summary>
+              <p>{report.summary}</p>
               <a
                 className="light"
                 download
-                href={"/api/" + path + "/report.pdf"}
+                href={`/api/${path}/report.pdf?version=${report.version}`}
               >
                 Download report (PDF)
               </a>
-            </>
-          ) : (
-            <p role="status">{reportStatus(c)}</p>
-          )}
+            </details>
+          ))}
         </section>
         <h3>Discussion</h3>
         {c.comments.map((a) => (
@@ -374,24 +403,45 @@ export function Details({
         )}
         {!c.media.length && <p>No recordings attached.</p>}
         {c.media.some((m) => m.state === "Pending") && (
-          <RecordingProgress observedAt={observation.observed_at} />
+          <RecordingProgress
+            observedAt={
+              c.observations.at(-1)?.observed_at ?? observation.observed_at
+            }
+          />
         )}
-        {c.media.map((m) => (
-          <section key={m.name}>
-            <h2>{m.name}</h2>
-            {m.coverage === "partial" && <p>Partial recording</p>}
-            {m.state === "Ready" ? (
-              <video
-                controls
-                preload="metadata"
-                className="record"
-                src={"/api/" + path + "/media/" + encodeURIComponent(m.name)}
-              />
-            ) : (
-              <p role="status">{m.state}</p>
-            )}
-          </section>
-        ))}
+        {c.media.map((m, index) => {
+          const url = "/api/" + path + "/media/" + encodeURIComponent(m.name);
+          return (
+            <details key={m.name} open={index === 0}>
+              <summary>
+                {m.title || m.name}
+                {m.start &&
+                  m.end &&
+                  ` · ${clipTime(m.start)}–${clipTime(m.end)}`}
+              </summary>
+              {m.coverage === "partial" && <p>Partial recording</p>}
+              {m.state === "Ready" ? (
+                <>
+                  <video
+                    controls
+                    preload={index === 0 ? "metadata" : "none"}
+                    className="record"
+                    src={url}
+                  />
+                  <a
+                    className="light"
+                    href={url}
+                    download={`incident-${id}-${m.name}.mp4`}
+                  >
+                    Download recording (MP4)
+                  </a>
+                </>
+              ) : (
+                <p role="status">{m.state}</p>
+              )}
+            </details>
+          );
+        })}
       </div>
     </div>
   );

@@ -13,19 +13,24 @@ export function incidentRoutes(app: FastifyInstance) {
     const { rows } = await db.query(
       `
       SELECT i.id,i.status,i.priority,i.device_id,i.observation-'upload_hash' observation,
-        n.longitude,n.latitude,r.summary,r.assessment #>> '{assessment,assessment_statement}' AS assessment_statement,
+        ARRAY(SELECT observation-'upload_hash' FROM observations WHERE incident_id=i.id ORDER BY version) observations,
+        ARRAY(SELECT json_build_object('version',version,'summary',summary) FROM incident_reports
+          WHERE incident_id=i.id AND pdf IS NOT NULL ORDER BY version DESC) reports,
+        n.longitude,n.latitude,last_report.summary,last_report.assessment #>> '{assessment,assessment_statement}' AS assessment_statement,
         CASE WHEN r.pdf IS NOT NULL THEN 'ready'
              WHEN r.retry_at IS NULL AND r.incident_id IS NOT NULL THEN 'failed'
              WHEN NOT $2::boolean THEN 'disabled'
              WHEN r.incident_id IS NULL THEN 'unqueued'
              ELSE 'pending' END report,
-        ARRAY(SELECT json_build_object('name',asset_id,'state',state,'coverage',coverage)
-              FROM assets WHERE incident_id=i.id ORDER BY asset_id) media,
+        ARRAY(SELECT json_build_object('name',asset_id,'state',state,'coverage',coverage,'title',title,'start',started_at,'end',ended_at)
+              FROM assets WHERE incident_id=i.id ORDER BY version,started_at,asset_id) media,
         ARRAY(SELECT to_jsonb(e) FROM incident_events e WHERE incident_id=i.id
               ORDER BY occurred_at DESC,id DESC) events,
         ARRAY(SELECT to_jsonb(c) FROM incident_comments c WHERE incident_id=i.id
               ORDER BY created_at,id) comments
-      FROM incidents i LEFT JOIN incident_reports r ON r.incident_id=i.id LEFT JOIN nodes n USING(device_id)
+      FROM incidents i LEFT JOIN incident_reports r ON r.incident_id=i.id AND r.version=i.version
+      LEFT JOIN LATERAL (SELECT summary,assessment FROM incident_reports WHERE incident_id=i.id AND pdf IS NOT NULL ORDER BY version DESC LIMIT 1) last_report ON true
+      LEFT JOIN nodes n USING(device_id)
       WHERE i.id=$1 AND i.observation->>'mock' IS DISTINCT FROM 'true'`,
       [id, !!process.env.OPENAI_KEY],
     );
@@ -34,17 +39,21 @@ export function incidentRoutes(app: FastifyInstance) {
 
   app.get("/api/incidents/:id/report.pdf", async (req, res) => {
     const { id } = params.parse(req.params);
+    const { version } = z
+      .object({ version: incidentId.optional() })
+      .parse(req.query);
     const { rows } = await db.query(
-      "SELECT pdf FROM incident_reports WHERE incident_id=$1 AND pdf IS NOT NULL",
-      [id],
+      "SELECT pdf FROM incident_reports WHERE incident_id=$1 AND pdf IS NOT NULL AND ($2::int IS NULL OR version=$2) ORDER BY version DESC LIMIT 1",
+      [id, version],
     );
     if (!rows.length)
       return res.code(404).send({ error: "Report unavailable" });
     return res
+      .header("Cache-Control", "no-store")
       .type("application/pdf")
       .header(
         "Content-Disposition",
-        `attachment; filename="incident-${id}.pdf"`,
+        `attachment; filename="incident-${id}${version ? "-v" + version : ""}.pdf"`,
       )
       .send(rows[0].pdf);
   });

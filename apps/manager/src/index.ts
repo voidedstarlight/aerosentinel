@@ -402,9 +402,9 @@ async function start() {
              i.observation->>'type' AS type,
              i.observation->'data'->'temperature_c' AS temperature,
              (SELECT count(*)::integer FROM assets WHERE incident_id=i.id) AS artifacts
-      FROM incidents i LEFT JOIN incident_reports r ON r.incident_id=i.id
+      FROM incidents i LEFT JOIN LATERAL (SELECT assessment FROM incident_reports WHERE incident_id=i.id AND pdf IS NOT NULL ORDER BY version DESC LIMIT 1) r ON true
       WHERE i.observation->>'mock' IS DISTINCT FROM 'true'
-        AND ($1::text IS NULL OR i.device_id = $1)
+        AND ($1::text IS NULL OR EXISTS (SELECT FROM observations WHERE incident_id=i.id AND device_id=$1))
       ORDER BY i.id DESC`, [device ?? null]);
     return rows;
   });

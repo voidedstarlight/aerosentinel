@@ -1,3 +1,4 @@
+import { PDFDocument, rgb } from "pdf-lib";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,6 +39,7 @@ export type Incident = {
     rule_revision: string;
     data: Record<string, unknown>;
   };
+  merged: (Incident["observation"] & { evidence_id: string })[];
   latitude: number | null;
   longitude: number | null;
 };
@@ -131,7 +133,23 @@ async function frames(response: Response) {
   }
 }
 
-async function analyze(content: Content[], key: string) {
+async function supersede(bytes: Uint8Array) {
+  const pdf = await PDFDocument.load(bytes);
+  for (const page of pdf.getPages()) {
+    page.drawText(
+      "An updated report with new evidence for this incident is available.",
+      {
+        x: 48,
+        y: page.getHeight() - 57,
+        size: 10,
+        color: rgb(0.85, 0, 0),
+      },
+    );
+  }
+  return Buffer.from(await pdf.save());
+}
+
+async function analyze(content: Content[], key: string, merged: boolean) {
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     signal: AbortSignal.timeout(180000),
@@ -142,7 +160,11 @@ async function analyze(content: Content[], key: string) {
     body: JSON.stringify({
       model,
       store: false,
-      instructions,
+      instructions:
+        instructions +
+        (merged
+          ? " Reassess all observations and recordings together. Treat previous_report as historical context, never as evidence. Correct any past claims that are no longer supported by new evidence. Cite merged observations by their evidence_id."
+          : ""),
       input: [{ role: "user", content }],
       text: {
         format: {
@@ -219,39 +241,53 @@ export async function processReport(archive: Archive, key: string) {
     rows: [job],
   } = await db.query(`
     UPDATE incident_reports SET attempts=attempts+1,retry_at=now()+interval '15 minutes'
-    WHERE incident_id=(
-      SELECT r.incident_id FROM incident_reports r JOIN incidents i ON i.id=r.incident_id
+    WHERE (incident_id,version)=(
+      SELECT r.incident_id,r.version FROM incident_reports r JOIN incidents i ON i.id=r.incident_id
       WHERE retry_at<=now() AND i.observation->>'mock' IS DISTINCT FROM 'true'
-        AND (SELECT bool_and(state='Ready') FROM assets WHERE incident_id=r.incident_id)
+        AND NOT EXISTS (SELECT FROM incident_reports earlier WHERE earlier.incident_id=r.incident_id
+          AND earlier.version<r.version AND earlier.retry_at IS NOT NULL)
+        AND NOT EXISTS (SELECT FROM assets WHERE incident_id=r.incident_id AND version<=r.version
+          AND state IN ('Pending','Processing'))
       ORDER BY retry_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED
-    ) RETURNING incident_id,attempts`);
+    ) RETURNING incident_id,attempts,version`);
   if (!job) return;
   const params = [job.incident_id, job.attempts];
   let stage = "metadata";
   try {
     const {
+      rows: [previous],
+    } = await db.query(
+      "SELECT version,assessment,pdf FROM incident_reports WHERE incident_id=$1 AND version<$2 AND pdf IS NOT NULL ORDER BY version DESC LIMIT 1",
+      [job.incident_id, job.version],
+    );
+    const {
       rows: [incident],
     } = await db.query<Incident>(
       `
       SELECT i.id,i.device_id,i.status,i.priority,i.observation-'upload_hash' observation,
+        ARRAY(SELECT (o.observation-'upload_hash') || jsonb_build_object('evidence_id','observation-'||o.version,
+          'asset_ids',ARRAY(SELECT asset_id FROM assets a WHERE a.incident_id=i.id AND a.version=o.version))
+          FROM observations o WHERE o.incident_id=i.id AND o.version BETWEEN 2 AND $2 ORDER BY o.version) merged,
         n.latitude,n.longitude, (SELECT context FROM campus_settings) AS campus_context,
-        ARRAY(SELECT json_build_array('event-'||id,type,occurred_at,metadata) FROM incident_events WHERE incident_id=i.id ORDER BY occurred_at) events,
+        ARRAY(SELECT json_build_array('event-'||id,type,occurred_at,metadata) FROM incident_events WHERE incident_id=i.id AND version<=$2 ORDER BY occurred_at) events,
         ARRAY(SELECT json_build_array('comment-'||id,created_at,content) FROM incident_comments WHERE incident_id=i.id ORDER BY created_at) comments
       FROM incidents i LEFT JOIN nodes n USING(device_id) WHERE i.id=$1`,
-      [job.incident_id],
+      [job.incident_id, job.version],
     );
     const { rows } = await db.query(
-      "SELECT asset_id,storage_ref,coverage FROM assets WHERE incident_id=$1 ORDER BY asset_id",
-      [incident.id],
+      "SELECT asset_id,storage_ref,coverage FROM assets WHERE incident_id=$1 AND version<=$2 AND state='Ready' ORDER BY version,asset_id",
+      [incident.id, job.version],
     );
     const { timeZone, local } = campusClock();
     // Localize only system timestamps. Leave staff content and source measurements intact.
     incident.observation.observed_at = local(incident.observation.observed_at);
+    for (const o of incident.merged) o.observed_at = local(o.observed_at);
     for (const event of incident.events) event[2] = local(event[2]);
     for (const comment of incident.comments) comment[1] = local(comment[1]);
     const records = new Set<string>([
       "observation",
       "campus_context",
+      ...incident.merged.map((o) => o.evidence_id),
       ...incident.events.map(([id]) => id),
       ...incident.comments.map(([id]) => id),
     ]);
@@ -261,6 +297,7 @@ export async function processReport(archive: Archive, key: string) {
         type: "input_text",
         text: JSON.stringify({
           ...incident,
+          previous_report: previous?.assessment,
           timeZone,
           reference_guide:
             "Use observation and campus_context as IDs. Event and comment arrays begin with their IDs. Use exact asset_id for clips.",
@@ -274,7 +311,7 @@ export async function processReport(archive: Archive, key: string) {
     const analyses: Report[] = [];
     async function flush() {
       stage = "openai";
-      const result = await analyze(content, key);
+      const result = await analyze(content, key, job.version > 1);
       analyses.push(result);
       content = [...context];
       size = 0;
@@ -321,6 +358,7 @@ export async function processReport(archive: Archive, key: string) {
           },
         ],
         key,
+        job.version > 1,
       );
     }
     validateReferences(report, records, clips);
@@ -337,7 +375,9 @@ export async function processReport(archive: Archive, key: string) {
     const saved = await db.query(
       `WITH saved AS (
         UPDATE incident_reports SET pdf=$3,summary=$4,assessment=$5,retry_at=NULL
-        WHERE incident_id=$1 AND attempts=$2 RETURNING incident_id
+        WHERE incident_id=$1 AND attempts=$2 AND version=$7 RETURNING incident_id
+      ), superseded AS (
+        UPDATE incident_reports SET pdf=$8 WHERE incident_id IN (SELECT incident_id FROM saved) AND version=$9
       ), assigned AS (
         UPDATE incidents SET priority=$6 WHERE id IN (SELECT incident_id FROM saved)
         AND (priority IS NULL OR priority IN ('Undetermined','Unassigned',''))
@@ -348,6 +388,9 @@ export async function processReport(archive: Archive, key: string) {
         summary,
         JSON.stringify(report),
         report.assessment.severity,
+        job.version,
+        previous ? await supersede(previous.pdf) : null,
+        previous?.version,
       ],
     );
     if (!saved.rows.length) return;
@@ -355,8 +398,8 @@ export async function processReport(archive: Archive, key: string) {
   } catch (error) {
     await db.query(
       `UPDATE incident_reports SET retry_at=CASE WHEN attempts<3 THEN now()+interval '1 minute' END
-      WHERE incident_id=$1 AND attempts=$2`,
-      params,
+      WHERE incident_id=$1 AND attempts=$2 AND version=$3`,
+      [...params, job.version],
     );
     if (job.attempts >= 3)
       broadcast(

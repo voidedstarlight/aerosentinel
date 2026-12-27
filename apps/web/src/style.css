@@ -904,3 +904,15 @@ dialog.connect-sensor {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.columns details {
+  padding: 0.85rem 0;
+  border-top: 1px solid #8884;
+}
+.columns summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.columns details[open] > summary {
+  margin-bottom: 0.75rem;
+}

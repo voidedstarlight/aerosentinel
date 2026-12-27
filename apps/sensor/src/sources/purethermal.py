@@ -112,6 +112,7 @@ class PureThermal(Source):
     description = "PureThermal camera"
     name = "purethermal"
     streamable = True
+    recording_title = "Thermal recording"
     recording_type = "fixed_thermal"
     aspect_ratio = 160 / 120
     status = "starting"
