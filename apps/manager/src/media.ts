@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { MqttClient } from "mqtt";
 import { z } from "zod";
+import type { WebSocket } from "ws";
+import { checkOrigin, registerSocket, sessionViewer } from "./notifications";
 import { authenticateStation } from "./ground";
 import { db, identifier, deviceId, commandSchema, streamFps } from "./store";
 
@@ -10,12 +12,31 @@ const secret = () => randomBytes(32).toString("hex");
 const now = () => Math.floor(Date.now() / 1000);
 
 export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
-  type Viewer = { fps: z.infer<typeof streamFps>; expires: number };
-  const leases = new Map<string, { token: string; expires: number; viewers: Map<string, Viewer> }>();
+  type Viewer = {
+    fps: z.infer<typeof streamFps>;
+    expires: number;
+    socket?: WebSocket;
+    lastSlot?: number;
+  };
+  type Lease = {
+    token: string;
+    expires: number;
+    viewers: Map<string, Viewer>;
+    rate: number;
+    latest?: { data: Buffer; time: number };
+  };
+  const leases = new Map<string, Lease>();
   const grants = new Map<string, { path: string; expires: number }>();
   const cleanup = setInterval(() => {
-    for (const [path, lease] of leases)
+    for (const [path, lease] of leases) {
+      for (const [id, viewer] of lease.viewers) {
+        if (viewer.expires <= now()) {
+          viewer.socket?.close();
+          lease.viewers.delete(id);
+        }
+      }
       if (lease.expires <= now()) leases.delete(path);
+    }
     for (const [key, grant] of grants)
       if (grant.expires <= now()) grants.delete(key);
   }, 30000);
@@ -40,20 +61,69 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
     const current = leases.get(path);
     const timestamp = now();
     const active = current && current.expires > timestamp ? current : undefined;
+    if (current && !active)
+      for (const old of current.viewers.values()) old.socket?.close();
     const token = active?.token ?? secret();
     const expires = timestamp + 30;
     const viewers = active?.viewers ?? new Map<string, Viewer>();
-    viewers.set(viewer, { fps, expires });
+    const previous = viewers.get(viewer);
+    viewers.set(viewer, {
+      fps, expires, socket: previous?.socket,
+      lastSlot: previous?.fps === fps ? previous.lastSlot : undefined,
+    });
     let rate = fps;
     for (const [id, request] of viewers) {
-      if (request.expires <= timestamp) viewers.delete(id);
-      else if (request.fps > rate) rate = request.fps;
+      if (request.expires <= timestamp) {
+        request.socket?.close();
+        viewers.delete(id);
+      } else if (request.fps > rate) rate = request.fps;
     }
-    leases.set(path, { token, expires, viewers });
+    leases.set(path, { token, expires, viewers, rate, latest: active?.latest });
     broker.publish("aerosentinel/sensors/" + device + "/commands",
       JSON.stringify(commandSchema.parse({ type: "stream", source, path, token, expires, fps: rate })),
       { qos: 1, retain: false, properties: { messageExpiryInterval: 30 } });
     return { path };
+  });
+
+  app.get("/api/streams/:path/:viewer/socket", {
+    websocket: true, preValidation: checkOrigin,
+  }, (socket, req) => {
+    const { path, viewer } = req.params as { path: string; viewer: string };
+    const lease = leases.get(path);
+    const request = lease?.viewers.get(viewer);
+    if (!request || request.expires <= now()) return socket.close(1008);
+    registerSocket(socket, sessionViewer(req), req.sessionExpires!);
+    request.socket?.close();
+    request.socket = socket;
+    request.lastSlot = undefined;
+    if (lease?.latest && Date.now() - lease.latest.time < 5000)
+      socket.send(lease.latest.data);
+  });
+
+  app.addContentTypeParser("image/jpeg", { parseAs: "buffer", bodyLimit: 1024 * 1024 },
+    (_req, body, done) => done(null, body));
+  app.post("/preview/:path", async (req, res) => {
+    const { path } = req.params as { path: string };
+    const lease = leases.get(path);
+    if (!lease || lease.expires <= now() ||
+        req.headers.authorization !== "Bearer " + lease.token)
+      return res.code(401).send();
+    const data = req.body;
+    if (!Buffer.isBuffer(data) || data.length < 4 ||
+        data.readUInt16BE(0) !== 0xffd8 || data.readUInt16BE(data.length - 2) !== 0xffd9)
+      return res.code(400).send();
+    const ms = Date.now();
+    lease.latest = { data, time: ms };
+    for (const viewer of lease.viewers.values()) {
+      const socket = viewer.socket;
+      if (!socket || socket.readyState !== socket.OPEN || socket.bufferedAmount ||
+          viewer.expires <= now()) continue;
+      const slot = Math.floor(ms * viewer.fps / 1000);
+      if (viewer.fps < lease.rate && viewer.lastSlot === slot) continue;
+      socket.send(data);
+      viewer.lastSlot = slot;
+    }
+    return res.code(204).send();
   });
 
   app.get("/api/internal/media-viewer", async (req, res) => {

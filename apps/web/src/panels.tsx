@@ -1,9 +1,9 @@
 import { api } from "./accounts";
 import { useRecords, incidentTitle } from "./inventory";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SensorLocation } from "./CampusMap";
 import { ArrowLeft, Target } from "lucide-react";
-import { report } from "./mock";
+
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
 }
@@ -62,6 +62,8 @@ export function Camera({ type }: { type: string }) {
 }
 
 type Detail = {
+  report: "ready" | "failed" | "disabled" | "pending" | "unqueued";
+  summary: string | null;
   id: number;
   status: string;
   priority: string | null;
@@ -105,11 +107,24 @@ function measurement(key: string, value: unknown) {
     .join(" ");
 }
 const labels: Record<string, string> = {
+  "mission.requested": "Drone mission requested (mock)",
   "incident.raised": "Incident triggered",
   "recording.processing": "Recording uploaded",
   "recording.ready": "Recording available",
   "recording.failed": "Recording failed",
 };
+function reportStatus(c: Detail) {
+  if (!c.media.length) return "No recordings available.";
+  if (c.media.some((m) => m.state === "Failed"))
+    return "Report unavailable because a recording failed.";
+  if (c.report === "disabled") return "Report generation is not configured.";
+  if (c.report === "failed") return "Report generation failed.";
+  if (c.media.some((m) => m.state !== "Ready"))
+    return "Waiting for all recordings to be verified…";
+  return c.report === "unqueued"
+    ? "No report available."
+    : "Generating incident report…";
+}
 export function Details({
   id,
   back,
@@ -132,17 +147,14 @@ export function Details({
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function save(body: object, comment = false) {
+  const mission = useRef<HTMLDialogElement>(null);
+  async function save(body: object, endpoint = "") {
     setBusy(true);
     setError("");
     try {
-      await api(
-        path + (comment ? "/comments" : ""),
-        body,
-        comment ? "POST" : "PATCH",
-      );
+      await api(path + endpoint, body, endpoint ? "POST" : "PATCH");
       refresh((n) => n + 1);
-      if (comment) write("");
+      if (endpoint === "/comments") write("");
       else if ("status" in body) change("");
     } catch (e) {
       refresh((n) => n + 1);
@@ -152,7 +164,6 @@ export function Details({
     }
   }
   const [more, expand] = useState(false),
-    [full, read] = useState(false),
     [text, write] = useState(""),
     [note, change] = useState(""),
     [reason, choose] = useState("incident resolved");
@@ -165,9 +176,6 @@ export function Details({
   const open = c.status !== "Closed";
   const observation = c.observation;
   const action = open ? "Close incident" : "Reopen incident";
-  const body =
-    report +
-    "\n\nFusce eget metus aliquet, suscipit enim at, condimentum nulla. Nulla facilisi. Vivamus eu ex interdum, imperdiet quam tincidunt, iaculis ex.";
   return (
     <div className="columns">
       <div>
@@ -208,6 +216,27 @@ export function Details({
             .map(([k, v]) => measurement(k, v))
             .join(" · ")}
         </p>
+        <button disabled={busy} onClick={() => mission.current?.showModal()}>
+          Request drone mission
+        </button>
+        <dialog ref={mission} aria-labelledby="mission-title">
+          <h3 id="mission-title">Request drone mission for #{c.id}?</h3>
+          <p>
+            This adds a mock request to the timeline. No drone will be
+            dispatched.
+          </p>
+          <form method="dialog" className="inline">
+            <button className="light" autoFocus>
+              Cancel
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => void save({}, "/mission-request")}
+            >
+              Confirm request
+            </button>
+          </form>
+        </dialog>
         <section>
           {(more || c.events.length <= 3
             ? c.events
@@ -232,17 +261,21 @@ export function Details({
           )}
         </section>
         <section>
-          <a
-            className="light"
-            download={"incident-" + c.id + ".txt"}
-            href={"data:text/plain;charset=utf-8," + encodeURIComponent(body)}
-          >
-            Download report
-          </a>
-          <p className={full ? "report" : "report fade"}>{body}</p>
-          <button className="line" onClick={() => read(!full)}>
-            {full ? "Collapse report" : "View entire report"}
-          </button>
+          <h3>Incident report</h3>
+          {c.report === "ready" ? (
+            <>
+              <p>{c.summary}</p>
+              <a
+                className="light"
+                download
+                href={"/api/" + path + "/report.pdf"}
+              >
+                Download report (PDF)
+              </a>
+            </>
+          ) : (
+            <p role="status">{reportStatus(c)}</p>
+          )}
         </section>
         <h3>Discussion</h3>
         {c.comments.map((a) => (
@@ -263,7 +296,7 @@ export function Details({
           className="inline"
           onSubmit={(e) => {
             e.preventDefault();
-            if (text.trim() && !busy) void save({ content: text }, true);
+            if (text.trim() && !busy) void save({ content: text }, "/comments");
           }}
         >
           <input

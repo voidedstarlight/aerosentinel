@@ -1,54 +1,65 @@
 import asyncio
-from fractions import Fraction
+from dataclasses import dataclass
 
-from aiortc import VideoStreamTrack
-from aiortc.mediastreams import MediaStreamError
+import cv2
 
 FPS = 8
+PERIOD_NS = 10**9 // FPS
+
+
+def jpeg(pixels):
+    ok, data = cv2.imencode(".jpg", pixels, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    if not ok:
+        raise ValueError("Cannot compress frame")
+    return data.tobytes()
+
+
+@dataclass(frozen=True)
+class Preview:
+    stamp_ns: int
+    data: bytes
 
 
 class PreviewFrames:
-    """Keep one rendered camera sample for both the recorder and live sender."""
+    """Render and compress one sample per recording slot for both consumers."""
 
     def __init__(self, source, render):
         self.source = source
         self.render = render
         self.lock = asyncio.Lock()
-        self.stamp = None
         self.frame = None
+
+    def encode(self, raw):
+        return jpeg(self.render(raw))
 
     async def sample(self):
         async with self.lock:
             stamp, raw = self.source.latest
-            if self.stamp is None or stamp - self.stamp >= 10**9 // FPS:
-                frame = await asyncio.to_thread(self.render, raw)
-                frame.pts = stamp * 90000 // 10**9
-                frame.time_base = Fraction(1, 90000)
-                self.stamp, self.frame = stamp, frame
-            return self.stamp, self.frame
+            if self.frame is None or stamp // PERIOD_NS > self.frame.stamp_ns // PERIOD_NS:
+                data = await asyncio.to_thread(self.encode, raw)
+                self.frame = Preview(stamp, data)
+            return self.frame
 
 
-class PreviewTrack(VideoStreamTrack):
+class PreviewTrack:
     def __init__(self, frames, live):
-        super().__init__()
         self.frames = frames
         self.live = live
         self.previous = None
 
     async def recv(self):
         source = self.frames.source
-        while self.readyState == "live" and source.status == "ready":
+        while source.status == "ready":
             fps = source.stream_fps if self.live else FPS
-            # Check the capture timestamp before resizing or colour conversion.
-            due = 0 if self.previous is None else self.previous + round(10**9 / fps)
-            if source.latest[0] >= due:
-                stamp, frame = await self.frames.sample()
-                if stamp >= due:
-                    self.previous = stamp
+            period = round(10**9 / fps)
+            # Fixed slots avoid skipping every other frame on a ~9 Hz Lepton.
+            if self.previous is None or source.latest[0] // period > self.previous // period:
+                frame = await self.frames.sample()
+                if self.previous is None or frame.stamp_ns // period > self.previous // period:
+                    self.previous = frame.stamp_ns
                     return frame
             await asyncio.sleep(0.01)
-        self.stop()
-        raise MediaStreamError
+        raise EOFError("Camera unavailable")
 
 
 def preview_track(source, render, live=False):

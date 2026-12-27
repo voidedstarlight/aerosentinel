@@ -12,18 +12,54 @@ export function incidentRoutes(app: FastifyInstance) {
     const { rows } = await db.query(
       `
       SELECT i.id,i.status,i.priority,i.device_id,i.observation-'upload_hash' observation,
-        n.longitude,n.latitude,
+        n.longitude,n.latitude,r.summary,
+        CASE WHEN r.pdf IS NOT NULL THEN 'ready'
+             WHEN r.retry_at IS NULL AND r.incident_id IS NOT NULL THEN 'failed'
+             WHEN NOT $2::boolean THEN 'disabled'
+             WHEN r.incident_id IS NULL THEN 'unqueued'
+             ELSE 'pending' END report,
         ARRAY(SELECT json_build_object('name',asset_id,'state',state,'coverage',coverage)
               FROM assets WHERE incident_id=i.id ORDER BY asset_id) media,
         ARRAY(SELECT to_jsonb(e) FROM incident_events e WHERE incident_id=i.id
               ORDER BY occurred_at DESC,id DESC) events,
         ARRAY(SELECT to_jsonb(c) FROM incident_comments c WHERE incident_id=i.id
               ORDER BY created_at,id) comments
-      FROM incidents i LEFT JOIN nodes n USING(device_id)
+      FROM incidents i LEFT JOIN incident_reports r ON r.incident_id=i.id LEFT JOIN nodes n USING(device_id)
       WHERE i.id=$1 AND i.observation->>'mock' IS DISTINCT FROM 'true'`,
-      [id],
+      [id, !!process.env.OPENAI_KEY],
     );
     return rows[0] ?? res.code(404).send({ error: "Incident not found" });
+  });
+
+  app.get("/api/incidents/:id/report.pdf", async (req, res) => {
+    const { id } = params.parse(req.params);
+    const { rows } = await db.query(
+      "SELECT pdf FROM incident_reports WHERE incident_id=$1 AND pdf IS NOT NULL",
+      [id],
+    );
+    if (!rows.length)
+      return res.code(404).send({ error: "Report unavailable" });
+    return res
+      .type("application/pdf")
+      .header(
+        "Content-Disposition",
+        `attachment; filename="incident-${id}.pdf"`,
+      )
+      .send(rows[0].pdf);
+  });
+
+  app.post("/api/incidents/:id/mission-request", async (req, res) => {
+    const { id } = params.parse(req.params);
+    const result = await db.query(
+      `INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
+       SELECT id,'mission.requested',now(),$2,gen_random_uuid()::text FROM incidents
+       WHERE id=$1 AND observation->>'mock' IS DISTINCT FROM 'true'`,
+      [id, req.user.username],
+    );
+    if (!result.rowCount)
+      return res.code(404).send({ error: "Incident not found" });
+    broadcast("incidents", "Mock drone mission requested for #" + id, id);
+    return { ok: true };
   });
 
   app.post("/api/incidents/:id/comments", async (req, res) => {

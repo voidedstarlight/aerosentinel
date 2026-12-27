@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import av
 import cv2
 import httpx
+import numpy as np
 
 from sources.preview import FPS
 
@@ -21,24 +22,17 @@ def iso(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat()
 
 
-def jpeg(frame):
-    ok, data = cv2.imencode(".jpg", frame.to_ndarray(format="bgr24"),
-                            [cv2.IMWRITE_JPEG_QUALITY, 85])
-    if not ok:
-        raise ValueError("Cannot compress frame")
-    return data
-
-
 def encode(path, frames):
     with av.open(str(path), "w", format="mp4") as output:
         stream = output.add_stream("libx264", rate=FPS)
         stream.codec_context.options = {"preset": "ultrafast", "crf": "24",
                           "x264-params": "vbv-maxrate=8000:vbv-bufsize=8000"}
         for stamp, data in frames:
-            frame = av.VideoFrame.from_ndarray(cv2.imdecode(data, 1), format="bgr24")
+            pixels = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
+            frame = av.VideoFrame.from_ndarray(pixels, format="bgr24")
             if stamp == frames[0][0]:
                 stream.codec_context.width, stream.codec_context.height = frame.width, frame.height
-            frame.pts = round((stamp - frames[0][0]) * FPS)
+            frame.pts = int(stamp * FPS) - int(frames[0][0] * FPS)
             for packet in stream.encode(frame):
                 output.mux(packet)
         for packet in stream.encode():
@@ -62,18 +56,15 @@ class Recorder:
     async def run(self):
         while True:
             if self.source.status == "ready":
-                track = None
                 try:
                     track = self.source.track()
                     while True:
                         frame = await track.recv()
-                        stamp = frame.pts / 90000
-                        self.push(stamp, await asyncio.to_thread(jpeg, frame))
+                        self.push(frame.stamp_ns / 10**9, frame.data)
+                except EOFError:
+                    pass
                 except Exception:
                     logging.exception("Recording interrupted for %s", self.source.name)
-                finally:
-                    if track:
-                        track.stop()
             await asyncio.sleep(.1)
 
 

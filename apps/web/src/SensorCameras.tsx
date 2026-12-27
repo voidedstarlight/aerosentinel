@@ -95,13 +95,7 @@ function CameraStream({
         </div>
       </div>
       {path ? (
-        <iframe
-          className="sensor-stream"
-          style={{ aspectRatio: aspectRatio ?? undefined }}
-          title={label + " live stream"}
-          src={`/media/view/${encodeURIComponent(path)}/?autoplay=true&muted=true`}
-          allow="autoplay; fullscreen"
-        />
+        <JpegPreview key={path} path={path} label={label} aspectRatio={aspectRatio} />
       ) : (
         <p role="status">
           {path === null ? "Stream unavailable. Retrying…" : "Connecting…"}
@@ -109,4 +103,54 @@ function CameraStream({
       )}
     </>
   );
+}
+
+function JpegPreview({ path, label, aspectRatio }: {
+  path: string;
+  label: string;
+  aspectRatio?: number | null;
+}) {
+  const [image, setImage] = useState<string>();
+  useEffect(() => {
+    let stopped = false;
+    let retry: number;
+    let watchdog: number;
+    let socket: WebSocket;
+    function connect() {
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(`${protocol}//${location.host}/api/streams/${path}/${viewer}/socket`);
+      function resetTimeout() {
+        clearTimeout(watchdog);
+        watchdog = window.setTimeout(() => socket.close(), 12000);
+      }
+      resetTimeout();
+      socket.onmessage = ({ data }) => {
+        if (stopped) return;
+        resetTimeout();
+        setImage(URL.createObjectURL(new Blob([data], { type: "image/jpeg" })));
+      };
+      socket.onclose = () => {
+        clearTimeout(watchdog);
+        if (!stopped) {
+          setImage(undefined);
+          retry = window.setTimeout(connect, 2000);
+        }
+      };
+    }
+    connect();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+      clearTimeout(watchdog);
+      socket.close();
+    };
+  }, [path]);
+  useEffect(() => () => {
+    if (image) URL.revokeObjectURL(image);
+  }, [image]);
+
+  return image ? (
+    <img className="sensor-stream" src={image} alt={label + " live preview"}
+      style={{ aspectRatio: aspectRatio ?? undefined }} />
+  ) : <p role="status">Waiting for camera…</p>;
 }

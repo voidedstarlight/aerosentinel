@@ -96,3 +96,11 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER revision_event AFTER INSERT ON revisions
 FOR EACH ROW EXECUTE FUNCTION record_revision();
+
+CREATE TABLE IF NOT EXISTS incident_reports (
+  incident_id integer PRIMARY KEY REFERENCES incidents ON DELETE CASCADE,
+  attempts integer NOT NULL DEFAULT 0,
+  retry_at timestamptz DEFAULT now(),
+  summary text,
+  pdf bytea
+);

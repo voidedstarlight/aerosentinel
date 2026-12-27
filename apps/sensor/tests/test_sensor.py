@@ -13,10 +13,11 @@ from pydantic import ValidationError
 from sensor import Node, Settings, app
 from sources import Source, purethermal
 import cv2
+import httpx
 import numpy as np
 from sources.basler import Basler
 from sources.person import PersonDetector, decode
-from streaming import Publisher
+from streaming import Lease, Publisher
 
 
 class SensorTests(unittest.IsolatedAsyncioTestCase):
@@ -217,14 +218,12 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resize.call_count, 2)
             source.stream_fps = 2
             source.latest = (1_625_000_000, pixels)
-            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).pts, 146250)
+            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).stamp_ns, 1_625_000_000)
             source.stream_fps = 0.2
             source.latest = (6_625_000_000, pixels)
-            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).pts, 596250)
+            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).stamp_ns, 6_625_000_000)
 
     async def test_thermal_preview(self):
-        from aiortc.mediastreams import MediaStreamError
-
         source = purethermal.PureThermal()
         self.assertTrue(source.streamable)
         frame = np.full((120, 160), 20, np.float32)
@@ -232,19 +231,62 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         source.latest = (10**9, frame)
         source.status = "ready"
         track = source.track()
-        preview = await asyncio.wait_for(track.recv(), 1)
-        self.assertEqual((preview.width, preview.height, preview.pts), (160, 120, 90000))
-        pixels = preview.to_ndarray(format="gray")
-        self.assertGreater(pixels[60, 120], pixels[60, 40])
+        live = source.track(live=True)
+        with patch("cv2.imencode", wraps=cv2.imencode) as encode:
+            preview, shared = await asyncio.gather(track.recv(), live.recv())
+            self.assertIs(preview, shared)
+            self.assertEqual(encode.call_count, 1)
+        pixels = cv2.imdecode(np.frombuffer(preview.data, np.uint8), cv2.IMREAD_GRAYSCALE)
+        self.assertEqual(pixels.shape, (120, 160))
+        self.assertGreater(int(pixels[60, 120]), int(pixels[60, 40]))
         self.assertEqual((frame.min(), frame.max()), (20, 32))
         pending = asyncio.create_task(track.recv())
         await asyncio.sleep(0)
         self.assertFalse(pending.done())
         source.latest = (2 * 10**9, frame)
-        self.assertEqual((await asyncio.wait_for(pending, 1)).pts, 180000)
+        self.assertEqual((await asyncio.wait_for(pending, 1)).stamp_ns, 2 * 10**9)
         source.status = "fault"
-        with self.assertRaises(MediaStreamError):
+        with self.assertRaises(EOFError):
             await track.recv()
+
+    async def test_thermal_jpeg_publisher(self):
+        source = purethermal.PureThermal()
+        source.status = "ready"
+        raw = np.full((120, 160), 21, dtype=np.float32)
+        source.latest = (10**9, raw)
+        publisher = Publisher(source, self.config)
+        lease = Lease(type="stream", source=source.name, path="a" * 64,
+                      token="b" * 64, expires=130)
+        sent = asyncio.Queue()
+
+        def receive(request):
+            self.assertEqual(request.headers["content-type"], "image/jpeg")
+            self.assertEqual(request.headers["authorization"], "Bearer " + lease.token)
+            self.assertEqual(request.url.path, "/preview/" + lease.path)
+            sent.put_nowait(request.content)
+            return httpx.Response(204)
+
+        recording = source.track()
+        with patch("streaming.time.time", return_value=100):
+            publisher.renew(lease)
+            async with httpx.AsyncClient(transport=httpx.MockTransport(receive)) as client:
+                task = asyncio.create_task(publisher.publish(client, lease))
+                try:
+                    first = await recording.recv()
+                    self.assertEqual(await asyncio.wait_for(sent.get(), 1), first.data)
+                    source.latest = (2 * 10**9, raw)
+                    second = await recording.recv()
+                    await asyncio.sleep(.03)
+                    self.assertTrue(sent.empty())
+                    publisher.renew(lease.model_copy(update={"fps": 2}))
+                    self.assertEqual(await asyncio.wait_for(sent.get(), 1), second.data)
+                    publisher.renew(lease.model_copy(update={"fps": 8}))
+                    source.latest = (2_125_000_000, raw)
+                    third = await recording.recv()
+                    self.assertEqual(await asyncio.wait_for(sent.get(), 1), third.data)
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
 
     async def test_thermal_outbox(self):
         base = np.full((120, 160), 29315, np.uint16)

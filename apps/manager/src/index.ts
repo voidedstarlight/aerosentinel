@@ -1,6 +1,6 @@
 import { recordingRoutes } from "./recordings";
 import { incidentRoutes } from "./incidents";
-import { broadcast as notify, revoke, watch } from "./notifications";
+import { broadcast as notify, revoke, watch, checkOrigin, sessionViewer } from "./notifications";
 import { readFileSync } from "node:fs";
 import { deviceAccess } from "./devices";
 import { mediaAccess, groundPath } from "./media";
@@ -335,24 +335,8 @@ async function start() {
       cases: cases.rows,
     };
   }
-  app.get(
-    "/api/updates/socket",
-    {
-      websocket: true,
-      preValidation: async (req, res) => {
-        const { origin, host } = req.headers;
-        const local = host === "127.0.0.1:8080" && origin === "http://" + host;
-        if (!local && origin !== "https://" + host)
-          return res.code(403).send();
-      },
-    },
-    (socket, req) => {
-      watch(socket, {
-        session: digest(req.cookies.session),
-        username: req.user.username,
-      }, req.sessionExpires!);
-    },
-  );
+  app.get("/api/updates/socket", { websocket: true, preValidation: checkOrigin },
+    (socket, req) => watch(socket, sessionViewer(req), req.sessionExpires!));
   app.get("/api/sensors/:device/metrics", async (req) => {
     const { device } = z.object({ device: deviceId }).parse(req.params);
     const { after } = z.object({

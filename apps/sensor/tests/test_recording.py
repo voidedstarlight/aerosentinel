@@ -9,7 +9,8 @@ from unittest.mock import patch
 import av
 import numpy as np
 
-from recording import FPS, POST, PRE, Recordings, iso, jpeg
+from recording import FPS, POST, PRE, Recordings, iso
+from sources.preview import jpeg
 from sources import Source
 from sources.basler import Basler
 from sources.purethermal import PureThermal
@@ -38,7 +39,7 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_overlap(self):
         session = Recordings(self.config, [Basler(), Microphone(), PureThermal()])
-        frame = jpeg(av.VideoFrame.from_ndarray(np.zeros((120, 160, 3), np.uint8), format="bgr24"))
+        frame = jpeg(np.zeros((120, 160, 3), np.uint8))
         # Drive the clock without running the event loop until both deadlines pass.
         for tick in range(-7 * FPS, 32 * FPS):
             stamp = tick / FPS
@@ -67,7 +68,7 @@ class RecordingTests(unittest.IsolatedAsyncioTestCase):
         event = dict(event_id="test", observed_at=iso(100), asset_ids=[])
         with patch("recording.time.monotonic", return_value=0):
             session.trigger(event)
-        session.cameras[0].push(1, jpeg(av.VideoFrame(160, 120, "yuv420p")))
+        session.cameras[0].push(1, jpeg(np.zeros((120, 160, 3), np.uint8)))
         with self.assertLogs(level="ERROR"):
             await asyncio.gather(*session.jobs)
         states = {json.loads(f.read_text())["coverage"] for f in session.folder.glob("*.json")}

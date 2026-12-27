@@ -31,6 +31,44 @@ class Basler(Source):
             logging.warning("Cannot read Basler model: %s", error)
         return True
 
+    @staticmethod
+    def configure_exposure(camera):
+        from pypylon import genicam
+
+        nodes = camera.GetNodeMap()
+        auto = nodes.GetNode("ExposureAuto")
+        if not genicam.IsWritable(auto) or "Continuous" not in auto.Symbolics:
+            logging.warning("Basler continuous auto exposure unavailable")
+            return
+
+        def set_feature(name, value):
+            node = nodes.GetNode(name)
+            if genicam.IsWritable(node):
+                node.Value = value
+
+        try:
+            auto.Value = "Off"
+            set_feature("ExposureMode", "Timed")
+            # USB models use either SFNC ROI names or the older AOI names.
+            set_feature("AutoFunctionROISelector", "ROI1")
+            set_feature("AutoFunctionROIUseBrightness", True)
+            set_feature("AutoFunctionAOISelector", "AOI1")
+            set_feature("AutoFunctionAOIUsageIntensity", True)
+            set_feature("AutoTargetBrightness", 0.5)
+            set_feature("AutoTargetValue", 128)
+            for name in ("AutoExposureTimeUpperLimit", "AutoExposureTimeAbsUpperLimit"):
+                limit = nodes.GetNode(name)
+                if genicam.IsWritable(limit):
+                    # Leave time for readout in the 66.7 ms acquisition period.
+                    limit.Value = max(limit.Min, min(limit.Max, 50_000.0))
+                    break
+        except genicam.GenericException as error:
+            logging.warning("Basler auto exposure settings: %s", error)
+        try:
+            auto.Value = "Continuous"
+        except genicam.GenericException as error:
+            logging.warning("Cannot enable Basler auto exposure: %s", error)
+
     def capture(self, stop):
         from pypylon import pylon
         converter = pylon.ImageFormatConverter()
@@ -40,6 +78,7 @@ class Basler(Source):
             camera.ReverseY.Value = True
             camera.AcquisitionFrameRateEnable.Value = True
             camera.AcquisitionFrameRate.Value = 15.0
+            self.configure_exposure(camera)
             camera.StartGrabbing(pylon.GrabStrategy_LatestImageOnly)
             while not stop.is_set():
                 with camera.RetrieveResult(2000, pylon.TimeoutHandling_ThrowException) as result:
@@ -116,10 +155,5 @@ class Basler(Source):
 
     def track(self, *, live=False):
         import cv2
-        from av import VideoFrame
 
-        def render(pixels):
-            resized = cv2.resize(pixels, self.preview_size)
-            return VideoFrame.from_ndarray(resized, format="bgr24").reformat(format="yuv420p")
-
-        return preview_track(self, render, live)
+        return preview_track(self, lambda pixels: cv2.resize(pixels, self.preview_size), live)

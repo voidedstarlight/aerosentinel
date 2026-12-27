@@ -1,3 +1,4 @@
+import { startReports } from "./reports";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
@@ -81,7 +82,7 @@ async function upload(id: string, bytes: Buffer, checksum: string) {
     });
 }
 
-async function transition(
+export async function transition(
   id: number,
   name: string,
   state: string,
@@ -94,7 +95,9 @@ async function transition(
     UPDATE assets SET state=$3,storage_ref=coalesce($4,storage_ref),
       checksum=coalesce($5,checksum),coverage=coalesce($6,coverage)
     WHERE incident_id=$1 AND asset_id=$2 AND state<>$3 AND state IN ('Pending','Processing')
-    RETURNING incident_id,asset_id)
+    RETURNING incident_id,asset_id), queued AS (
+    INSERT INTO incident_reports(incident_id) SELECT incident_id FROM changed WHERE $3='Ready'
+    ON CONFLICT DO NOTHING)
     INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
     SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3 FROM changed
     ON CONFLICT DO NOTHING`,
@@ -109,6 +112,7 @@ async function transition(
 }
 
 export function recordingRoutes(app: FastifyInstance) {
+  startReports(app, archive);
   app.addContentTypeParser(
     "application/octet-stream",
     { parseAs: "buffer", bodyLimit: 64 * 1024 ** 2 },

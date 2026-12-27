@@ -1,5 +1,3 @@
-export const report =
-  "Full report text here... Vestibulum non nibh ultrices nulla tempus semper. Etiam vitae leo tristique, posuere ante sit amet, cursus orci. Quisque ornare, elit nec sodales commodo, mauris mi sodales augue, vitae convallis nibh tortor vel urna. Duis feugiat mi eu lobortis rhoncus. Sed sodales tempor arcu. Curabitur posuere venenatis lectus. Quisque aliquam fringilla maximus. Vivamus eget purus a ante lacinia posuere non sed ipsum. Nunc venenatis purus augue, egestas feugiat turpis volutpat eget. Cras at arcu orci.";
 export const comment =
   "Comment text... Pellentesque at dapibus nisi, convallis facilisis urna. Pellentesque sagittis enim sed velit maximus aliquet. Mauris tincidunt cursus libero, quis gravida turpis. Proin condimentum eros et lectus lobortis, id molestie diam vehicula. In eu pellentesque nunc.";
 // MapLibre uses longitude, latitude.

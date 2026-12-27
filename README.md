@@ -22,7 +22,9 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-manager.sh 192.168.1.100
 ```
 
-The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Opening a sensor starts muted live video for each online, ready camera advertised as streamable. Each camera starts at 0.2 FPS (one frame every five seconds). Its buttons request 0.2, 2 or 8 FPS through the existing stream lease. The manager sends the highest active request to the sensor over MQTT because viewers share one WebRTC publisher. Leaving the page stops lease renewals. The manager drops expired requests on the next renewal. Incident detail pages show recorded media, activity and discussion. Reports and their downloads, along with drone camera previews, still use [mock data](apps/web/TODO.md).
+The installer checks the bundle against the pinned SHA-256 digest, generates passwords and TLS certificates, and starts the stack. Securely transfer only the public `certs/ca.crt` to workstations and trust it before opening `https://192.168.1.100:1833`. Sign in as `Administrator` with `ADMIN_PASSWORD` from the manager's private `.env`. Use **Staff** to manage individual accounts. The incidents list, sensor inventory and sensor registration use PostgreSQL. Opening a sensor starts a JPEG preview for each online, ready camera advertised as streamable. Each camera starts at 0.2 FPS (one frame every five seconds). Its buttons request 0.2, 2 or 8 FPS through the existing stream lease. The manager sends the highest active request to the sensor over MQTT because viewers share one JPEG publisher per camera. The sensor posts JPEGs over HTTPS using the lease token. The manager forwards binary frames to signed-in viewers over WebSockets at their selected rates. The ground station uses WebRTC through MediaMTX. Leaving the page stops lease renewals. The manager drops expired requests on the next renewal. Incident detail pages show recorded media, activity and discussion. Drone mission requests record a simulated timeline event after confirmation. They never dispatch an aircraft. Drone camera previews still use [mock data](apps/web/TODO.md).
+
+Set `OPENAI_KEY` in the manager’s private `.env` (repository root for local development) and recreate the manager to enable PDF reports. After all expected recordings for a new incident reach Ready, the manager sends sensor metadata, timeline details, discussion text and every playback frame in resized chronological grids to the OpenAI Responses API using GPT-4.1 mini with `store: false`. API usage incurs charges. The manager retries failures twice and stores the generated summary and PDF in PostgreSQL. Signed-in users can download the report from the incident page. Check the analysis against the original recordings before acting.
 
 ### 2. Issue device enrollment credentials
 
@@ -67,6 +69,8 @@ bash install-sensor.sh
 curl -fsS http://127.0.0.1:1832/health
 ```
 
+The Basler source enables continuous automatic exposure in timed mode when supported. It requests a midrange brightness target and a 50 ms exposure ceiling where available. If the image stays dark, check the lens aperture and lighting.
+
 The Basler source samples the newest frame at up to 3 FPS for YOLO11n
 person detection. It pads each resized frame to 640×416 and runs NCNN with
 one CPU thread. Two consecutive samples with person confidence above 0.5
@@ -102,11 +106,11 @@ temperature within that frame. Detection uses the original Celsius readings.
 
 Update the manager and archive before updating sensors. The manager accepts an optional upload key hash in MQTT observations and reads only the archive API token from the shared secrets volume. Sensor traffic uses the existing trusted HTTPS endpoint on port 1833.
 
-Each camera shares a rendered preview frame between the recorder and the live publisher. The sensor checks the frame rate limits before resizing or colourizing a frame. Basler uses the 960 × 600 preview and PureThermal uses the colourized image. The sensor samples up to eight frames per second independently of live viewers. The five seconds before the trigger and thirty seconds after it share compressed frames in RAM across overlapping events. Restarting the sensor interrupts unfinished windows. The recorder marks gaps over half a second as partial coverage.
+Each camera shares the same encoded JPEG between the recorder and the live publisher. The sensor checks the frame rate limits before resizing or colourizing a frame. Basler uses the 960 × 600 preview and PureThermal uses the colourized image. The sensor samples up to eight frames per second independently of live viewers. The five seconds before the trigger and thirty seconds after it share compressed frames in RAM across overlapping events. Restarting the sensor interrupts unfinished windows. The recorder marks gaps over half a second as partial coverage.
 
 Finalized H.264 clips and private retry manifests live under `/data/recordings/<device>`. The sensor retries uploads after disconnects and restarts. The manager forwards clips through the archive's tus API and checks verification and playback status. The sensor removes clips after confirmation and retains failed transcodes for investigation. Monitor free disk space during outages. The manager accepts up to 64 MiB per clip.
 
-New sources inherit `recording_type = None`. To opt in, provide a video track with monotonic capture timestamps on the 90 kHz clock used by `preview_track` and set the appropriate fixed camera capture type. Any source can trigger the node's cameras.
+New sources inherit `recording_type = None`. To opt in, provide a `preview_track` with monotonic nanosecond timestamps and a function that renders BGR pixels and set the appropriate fixed camera capture type. Any source can trigger the node's cameras.
 
 ### 4. Ground station
 

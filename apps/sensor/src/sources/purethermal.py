@@ -183,11 +183,8 @@ class PureThermal(Source):
                 await asyncio.sleep(5)
 
     def track(self, *, live=False):
-        from av import VideoFrame
-
         def render(frame):
             levels = cv2.normalize(frame, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)
-            colors = cv2.applyColorMap(levels, cv2.COLORMAP_INFERNO)
-            return VideoFrame.from_ndarray(colors, format="bgr24").reformat(format="yuv420p")
+            return cv2.applyColorMap(levels, cv2.COLORMAP_INFERNO)
 
         return preview_track(self, render, live)
