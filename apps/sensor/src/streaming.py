@@ -13,6 +13,7 @@ class Lease(BaseModel, extra="forbid", strict=True):
     source: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
     path: str = Field(pattern=r"^[a-f0-9]{64}$")
     token: str = Field(pattern=r"^[a-f0-9]{64}$")
+    fps: Literal[0.2, 2, 8] = 0.2
     expires: int = Field(gt=0)
 
 
@@ -26,7 +27,9 @@ class Publisher:
     def renew(self, lease):
         now = time.time()
         if now < lease.expires <= now + 60 and (
-                not self.lease or lease.expires > self.lease.expires):
+                not self.lease or lease.expires > self.lease.expires or
+                (lease.expires == self.lease.expires and lease.token == self.lease.token)):
+            self.source.stream_fps = lease.fps
             self.lease = lease
             self.changed.set()
 
@@ -49,7 +52,7 @@ class Publisher:
                                      path=f"/live/{lease.path}/whip")
                 tls = ssl.create_default_context(cafile=str(self.config.certs / "ca.crt"))
                 task = asyncio.create_task(send_video(
-                    self.source.track(), endpoint, tls, ("source", lease.token), stop,
+                    self.source.track(live=True), endpoint, tls, ("source", lease.token), stop,
                     lambda state: setattr(self.source, "stream", state)))
                 try:
                     while (self.lease.token == lease.token and time.time() < self.lease.expires

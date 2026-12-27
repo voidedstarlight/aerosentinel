@@ -71,8 +71,11 @@ export const eventSchema = z.discriminatedUnion("type", [
   }),
 ]);
 
+export const streamFps = z.literal([0.2, 2, 8]);
+
 export const commandSchema = z.strictObject({
   type: z.literal("stream"),
+  fps: streamFps.optional(),
   source: identifier,
   path: z.string().regex(/^[a-f0-9]{64}$/),
   token: z.string().regex(/^[a-f0-9]{64}$/),

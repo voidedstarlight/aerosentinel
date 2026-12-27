@@ -182,7 +182,7 @@ class PureThermal(Source):
                 logging.exception("Thermal capture failed, retrying in 5 seconds")
                 await asyncio.sleep(5)
 
-    def track(self):
+    def track(self, *, live=False):
         from av import VideoFrame
 
         def render(frame):
@@ -190,4 +190,4 @@ class PureThermal(Source):
             colors = cv2.applyColorMap(levels, cv2.COLORMAP_INFERNO)
             return VideoFrame.from_ndarray(colors, format="bgr24").reformat(format="yuv420p")
 
-        return preview_track(self, render)
+        return preview_track(self, render, live)

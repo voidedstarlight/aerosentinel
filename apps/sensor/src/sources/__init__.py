@@ -11,6 +11,7 @@ class Source(ABC):
     aspect_ratio: float | None = None
     status = "ready"
     stream = "idle"
+    stream_fps = 0.2
     name: str
     description: str
 

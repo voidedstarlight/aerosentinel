@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from sensor import Node, Settings, app
 from sources import Source, purethermal
+import cv2
 import numpy as np
 from sources.basler import Basler
 from sources.person import PersonDetector, decode
@@ -147,6 +148,14 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.node.command(json.dumps(dict(command, expires=130)))
             self.node.command(json.dumps(dict(command, expires=120)))
             self.assertEqual(publisher.lease.expires, 130)
+            self.assertEqual(source.stream_fps, 0.2)
+            for fps in (8, 2, 0.2):
+                update = dict(command, expires=130, fps=fps)
+                validate(update, json.loads(schema.read_text()))
+                self.node.command(json.dumps(update))
+                self.assertEqual(source.stream_fps, fps)
+            self.node.command(json.dumps(dict(command, expires=131, fps=3)))
+            self.assertEqual(source.stream_fps, 0.2)
         self.assertEqual(self.node.health()["pending"], 1)
 
     def test_discovery(self):
@@ -183,6 +192,35 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         for i in range(4):
             self.assertIsNone(detector.update(other, 33 + i / 9))
         self.assertEqual(detector.update(other, 34)["temperature_c"], 30)
+
+    async def test_shared_preview_limits_before_render(self):
+        source = Basler()
+        source.status = "ready"
+        pixels = np.zeros((120, 192, 3), np.uint8)
+        source.latest = (10**9, pixels)
+        recording = source.track()
+        live = source.track(live=True)
+        with patch("cv2.resize", wraps=cv2.resize) as resize:
+            first, shared = await asyncio.gather(recording.recv(), live.recv())
+            self.assertIs(first, shared)
+            self.assertEqual(resize.call_count, 1)
+            source.latest = (1_060_000_000, pixels)
+            next_recording = asyncio.create_task(recording.recv())
+            next_live = asyncio.create_task(live.recv())
+            await asyncio.sleep(.03)
+            self.assertEqual(resize.call_count, 1)
+            source.latest = (1_125_000_000, pixels)
+            second = await asyncio.wait_for(next_recording, 1)
+            self.assertFalse(next_live.done())
+            source.stream_fps = 8
+            self.assertIs(await asyncio.wait_for(next_live, 1), second)
+            self.assertEqual(resize.call_count, 2)
+            source.stream_fps = 2
+            source.latest = (1_625_000_000, pixels)
+            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).pts, 146250)
+            source.stream_fps = 0.2
+            source.latest = (6_625_000_000, pixels)
+            self.assertEqual((await asyncio.wait_for(live.recv(), 1)).pts, 596250)
 
     async def test_thermal_preview(self):
         from aiortc.mediastreams import MediaStreamError

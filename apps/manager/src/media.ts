@@ -3,14 +3,15 @@ import type { FastifyInstance } from "fastify";
 import type { MqttClient } from "mqtt";
 import { z } from "zod";
 import { authenticateStation } from "./ground";
-import { db, identifier, deviceId, commandSchema } from "./store";
+import { db, identifier, deviceId, commandSchema, streamFps } from "./store";
 
 export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv");
 const secret = () => randomBytes(32).toString("hex");
 const now = () => Math.floor(Date.now() / 1000);
 
 export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
-  const leases = new Map<string, { token: string; expires: number }>();
+  type Viewer = { fps: z.infer<typeof streamFps>; expires: number };
+  const leases = new Map<string, { token: string; expires: number; viewers: Map<string, Viewer> }>();
   const grants = new Map<string, { path: string; expires: number }>();
   const cleanup = setInterval(() => {
     for (const [path, lease] of leases)
@@ -23,6 +24,10 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
   // Overlapping viewer renewals share one publisher.
   app.post("/api/streams/:device/:source", async (req, res) => {
     const { device, source } = z.object({ device: deviceId, source: identifier }).parse(req.params);
+    const { viewer, fps } = z.strictObject({
+      viewer: identifier.default("legacy"),
+      fps: streamFps.default(0.2),
+    }).parse(req.body ?? {});
     const { rowCount } = await db.query(
       `SELECT 1 FROM nodes WHERE enabled AND device_id=$1 AND last_seen>now()-interval '90 seconds'
        AND sources @> $2::jsonb`,
@@ -33,11 +38,20 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
     const path = createHash("sha256").update(device + "/" + source).digest("hex");
     if (path === groundPath) return res.code(409).send({ error: "Reserved stream" });
     const current = leases.get(path);
-    const token = current && current.expires > now() ? current.token : secret();
-    const expires = now() + 30;
-    leases.set(path, { token, expires });
+    const timestamp = now();
+    const active = current && current.expires > timestamp ? current : undefined;
+    const token = active?.token ?? secret();
+    const expires = timestamp + 30;
+    const viewers = active?.viewers ?? new Map<string, Viewer>();
+    viewers.set(viewer, { fps, expires });
+    let rate = fps;
+    for (const [id, request] of viewers) {
+      if (request.expires <= timestamp) viewers.delete(id);
+      else if (request.fps > rate) rate = request.fps;
+    }
+    leases.set(path, { token, expires, viewers });
     broker.publish("aerosentinel/sensors/" + device + "/commands",
-      JSON.stringify(commandSchema.parse({ type: "stream", source, path, token, expires })),
+      JSON.stringify(commandSchema.parse({ type: "stream", source, path, token, expires, fps: rate })),
       { qos: 1, retain: false, properties: { messageExpiryInterval: 30 } });
     return { path };
   });

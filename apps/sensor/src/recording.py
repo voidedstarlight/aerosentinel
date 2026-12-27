@@ -12,7 +12,9 @@ import av
 import cv2
 import httpx
 
-PRE, POST, FPS = 5, 30, 8
+from sources.preview import FPS
+
+PRE, POST = 5, 30
 
 
 def iso(seconds):
@@ -66,8 +68,7 @@ class Recorder:
                     while True:
                         frame = await track.recv()
                         stamp = frame.pts / 90000
-                        if not self.buffer or stamp - self.buffer[-1][0] >= 1 / FPS:
-                            self.push(stamp, await asyncio.to_thread(jpeg, frame))
+                        self.push(stamp, await asyncio.to_thread(jpeg, frame))
                 except Exception:
                     logging.exception("Recording interrupted for %s", self.source.name)
                 finally:

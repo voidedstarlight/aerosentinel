@@ -6,6 +6,14 @@
       "type": "string",
       "const": "stream"
     },
+    "fps": {
+      "type": "number",
+      "enum": [
+        0.2,
+        2,
+        8
+      ]
+    },
     "source": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9_-]{1,64}$"

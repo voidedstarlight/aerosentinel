@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./accounts";
 import type { SensorRecord } from "./inventory";
+
+// Reuse this tab's lease on reload, but reset its requested rate.
+const viewer = sessionStorage.getItem("camera-viewer") ??
+  crypto.getRandomValues(new Uint32Array(4)).join("-");
+sessionStorage.setItem("camera-viewer", viewer);
 
 export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
   return sensor.sources.filter((source) => source.streamable).map((source) => {
@@ -12,7 +17,7 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
       : source.name;
     return (
       <section key={sensor.device_id + "/" + source.name}>
-        <h2>{label}</h2>
+        {(!sensor.online || source.status !== "ready") && <h2>{label}</h2>}
         {!sensor.online ? (
           <p>Sensor offline</p>
         ) : source.status !== "ready" ? (
@@ -38,15 +43,22 @@ function CameraStream({
   label: string;
   aspectRatio?: number | null;
 }) {
+  const [fps, setFps] = useState(0.2);
+  const request = useRef(Promise.resolve());
   const [path, setPath] = useState<string | null>();
   useEffect(() => {
     let stopped = false;
     let timer: number;
-    async function renew() {
+    function renew() {
+      // Serialize changes so an older request cannot overwrite a newer rate.
+      request.current = request.current.then(send);
+    }
+    async function send() {
+      if (stopped) return;
       try {
         const lease = await api(
           `streams/${encodeURIComponent(device)}/${encodeURIComponent(source)}`,
-          {},
+          { viewer, fps },
         );
         if (stopped) return;
         setPath(lease.path);
@@ -63,21 +75,38 @@ function CameraStream({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [device, source]);
+  }, [device, source, fps]);
 
-  if (!path)
-    return (
-      <p role="status">
-        {path === null ? "Stream unavailable. Retrying…" : "Connecting…"}
-      </p>
-    );
   return (
-    <iframe
-      className="sensor-stream"
-      style={{ aspectRatio: aspectRatio ?? undefined }}
-      title={label + " live stream"}
-      src={`/media/view/${encodeURIComponent(path)}/?autoplay=true&muted=true`}
-      allow="autoplay; fullscreen"
-    />
+    <>
+      <div className="camera-heading">
+        <h2>{label}</h2>
+        <div className="camera-rates" role="group" aria-label={label + " frame rate"}>
+          {[0.2, 2, 8].map((rate) => (
+            <button
+              key={rate}
+              type="button"
+              aria-pressed={fps === rate}
+              onClick={() => setFps(rate)}
+            >
+              {rate} fps
+            </button>
+          ))}
+        </div>
+      </div>
+      {path ? (
+        <iframe
+          className="sensor-stream"
+          style={{ aspectRatio: aspectRatio ?? undefined }}
+          title={label + " live stream"}
+          src={`/media/view/${encodeURIComponent(path)}/?autoplay=true&muted=true`}
+          allow="autoplay; fullscreen"
+        />
+      ) : (
+        <p role="status">
+          {path === null ? "Stream unavailable. Retrying…" : "Connecting…"}
+        </p>
+      )}
+    </>
   );
 }

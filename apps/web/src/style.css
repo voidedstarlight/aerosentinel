@@ -804,6 +804,31 @@ dialog.connect-sensor {
   max-height: 18rem;
   overflow-y: auto;
 }
+.camera-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  margin: 1rem 0 .52rem;
+}
+.camera-heading h2 {
+  margin: 0;
+}
+.camera-rates {
+  display: flex;
+  gap: .2rem;
+}
+.camera-rates button {
+  background: var(--light);
+  padding: .45em .65em;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+.camera-rates button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
 .sensor-stream {
   display: block;
   width: 100%;

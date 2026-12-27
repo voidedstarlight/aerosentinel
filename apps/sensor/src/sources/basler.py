@@ -33,10 +33,11 @@ class Basler(Source):
 
     def capture(self, stop):
         from pypylon import pylon
-        from av import VideoFrame
         converter = pylon.ImageFormatConverter()
         converter.OutputPixelFormat = pylon.PixelType_BGR8packed
         with pylon.InstantCamera(self.factory.CreateDevice(self.usb)) as camera:
+            camera.ReverseX.Value = True
+            camera.ReverseY.Value = True
             camera.AcquisitionFrameRateEnable.Value = True
             camera.AcquisitionFrameRate.Value = 15.0
             camera.StartGrabbing(pylon.GrabStrategy_LatestImageOnly)
@@ -45,10 +46,9 @@ class Basler(Source):
                     if not result.GrabSucceeded():
                         raise RuntimeError(result.ErrorDescription)
                     image = converter.Convert(result)
-                    flipped = image.Array[::-1, ::-1].copy()
-                    frame = VideoFrame.from_ndarray(flipped, format="bgr24")
-                    self.latest = (time.monotonic_ns(), frame)
-                    self.detection_image = flipped
+                    pixels = image.Array.copy()
+                    self.latest = (time.monotonic_ns(), pixels)
+                    self.detection_image = pixels
                     self.status = "ready"
 
     async def run(self, raise_incident):
@@ -114,5 +114,12 @@ class Basler(Source):
         finally:
             stop.set()
 
-    def track(self):
-        return preview_track(self, lambda frame: frame.reformat(*self.preview_size, format="yuv420p"))
+    def track(self, *, live=False):
+        import cv2
+        from av import VideoFrame
+
+        def render(pixels):
+            resized = cv2.resize(pixels, self.preview_size)
+            return VideoFrame.from_ndarray(resized, format="bgr24").reformat(format="yuv420p")
+
+        return preview_track(self, render, live)
