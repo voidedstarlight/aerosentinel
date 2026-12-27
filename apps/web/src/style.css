@@ -857,3 +857,19 @@ dialog.connect-sensor {
   color: inherit;
   pointer-events: auto;
 }
+
+.recording-progress {
+  margin: 1rem 0;
+  font-variant-numeric: tabular-nums;
+}
+.recording-progress > div {
+  display: flex;
+  justify-content: space-between;
+}
+.recording-progress progress {
+  display: block;
+  width: 100%;
+  height: 0.75rem;
+  margin-top: 0.4rem;
+  accent-color: #126777;
+}

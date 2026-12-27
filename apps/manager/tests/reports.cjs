@@ -71,6 +71,11 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
         .length,
       34,
     );
+    if (calls === 1)
+      return Response.json(
+        { error: { code: "credit_balance_exhausted", message: "private" } },
+        { status: 429 },
+      );
     return Response.json({
       status: "completed",
       output: [
@@ -96,9 +101,16 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   await run();
   assert.equal(calls, 0);
   await ready("night");
+  await assert.rejects(run, (error) => {
+    assert.equal(error.stage, "openai");
+    assert.equal(error.cause.code, "credit_balance_exhausted");
+    assert.equal(error.cause.message, "OpenAI HTTP 429");
+    return true;
+  });
+  await pg.exec("UPDATE incident_reports SET retry_at=now() WHERE incident_id=1");
   await run();
   await run();
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal((await app.inject(url)).json().report, "ready");
   const res = await app.inject(url + "/report.pdf");
   assert.equal(res.statusCode, 200);

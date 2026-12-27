@@ -132,7 +132,16 @@ async function analyze(content: Content[], key: string) {
       },
     }),
   });
-  if (!response.ok) throw Error("OpenAI HTTP " + response.status);
+  if (!response.ok) {
+    const failure = new Error("OpenAI HTTP " + response.status);
+    // A 429 can indicate either a temporary rate limit or a billing issue.
+    // Expose only the API's machine-readable code to the error logger.
+    const body = await response.json().catch(() => null);
+    const code = body?.error?.code ?? body?.error?.type;
+    if (typeof code === "string" && /^[a-z0-9_]{1,64}$/.test(code))
+      Object.assign(failure, { code });
+    throw failure;
+  }
   const result = await response.json();
   const output = result.output?.find(
     (o: { type: string }) => o.type === "message",

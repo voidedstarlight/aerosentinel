@@ -1,3 +1,4 @@
+import { RecordingProgress } from "./RecordingProgress";
 import { api } from "./accounts";
 import { useRecords, incidentTitle } from "./inventory";
 import { useRef, useState } from "react";
@@ -71,6 +72,7 @@ type Detail = {
   longitude: number | null;
   latitude: number | null;
   observation: {
+    observed_at: string;
     source_id: string;
     zone_id: string;
     type: string;
@@ -366,6 +368,9 @@ export function Details({
           <p>{observation.zone_id}</p>
         )}
         {!c.media.length && <p>No recordings attached.</p>}
+        {c.media.some((m) => m.state === "Pending") && (
+          <RecordingProgress observedAt={observation.observed_at} />
+        )}
         {c.media.map((m) => (
           <section key={m.name}>
             <h2>{m.name}</h2>
