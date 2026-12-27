@@ -199,7 +199,7 @@ export function renderReport(
     );
   list(media);
   if (incident.campus_context)
-    line("campus_context · Staff-provided background");
+    line("campus_context · Staff-provided operating context");
   for (const [id, type, time] of incident.events)
     line([id, type, time].join(" · "), 9, muted);
   for (const [id, time] of incident.comments)

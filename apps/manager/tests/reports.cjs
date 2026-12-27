@@ -223,6 +223,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
       ),
     /Invalid evidence/,
   );
+  let revisedSeverity = "High";
   let calls = 0;
   const archive = async (path) =>
     path.endsWith("playback")
@@ -289,6 +290,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
                 incident.merged.length
                   ? {
                       ...report,
+                      assessment: { ...report.assessment, severity: revisedSeverity },
                       media_analysis: [
                         ...report.media_analysis,
                         { ...report.media_analysis[0], asset_id: "2.day" },
@@ -378,6 +380,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     updated.reports.map((r) => r.version),
     [2, 1],
   );
+  assert.equal(updated.priority, "High");
   assert.equal(updated.media.length, 3);
   assert(!JSON.stringify(updated).includes("private"));
   const pages = async (version) =>
@@ -397,6 +400,21 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
       ),
     );
   assert(!(await pages(2)).join("").includes("An updated report"));
+  const reassess = async (severity, expected) => {
+    revisedSeverity = severity;
+    await pg.exec("UPDATE incident_reports SET retry_at=now(),attempts=0 WHERE version=2");
+    await run();
+    assert.equal((await app.inject(url)).json().priority, expected);
+  };
+  await reassess("Moderate", "High");
+  await reassess("Undetermined", "High");
+  await reassess("Critical", "Critical");
+  await pg.exec("INSERT INTO users(username,password_hash,admin,role) VALUES ('Tester','unused',true,'administrator')");
+  for (const priority of ["Low", "Undetermined"]) {
+    const response = await app.inject({ method: "PATCH", url, payload: { priority } });
+    assert.equal(response.statusCode, 200, response.body);
+    await reassess("Critical", priority);
+  }
   assert.equal((await merge("third", "04:00")).id, 1);
   assert.equal((await merge("late", "03:00")).id, 1);
   assert.equal((await merge("fourth", "06:00")).id, 1);
@@ -476,4 +494,25 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.equal(detail.observations.length, 2);
   await pg.exec("UPDATE incidents SET status='Closed' WHERE id=1");
   assert.equal(await add(randomUUID(), one), 3);
+});
+
+test("legacy priority migration preserves staff choices and unknown assignments", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const migration = fs.readFileSync("migrations/001-initial.sql", "utf8");
+  await pg.exec(migration);
+  await pg.exec(`
+    ALTER TABLE incidents DROP COLUMN priority_manual;
+    INSERT INTO incidents(event_id,observation,priority) VALUES
+      ('auto','{}','Moderate'), ('manual','{}','Moderate'),
+      ('unknown','{}','High'), ('unset','{}','Undetermined');
+    INSERT INTO incident_reports(incident_id,assessment)
+      SELECT id,'{"assessment":{"severity":"Moderate"}}'::jsonb FROM incidents WHERE id<=2;
+    INSERT INTO users(username,password_hash,admin,role) VALUES ('Tester','unused',true,'administrator');
+    INSERT INTO revisions(incident_id,username,status,note) VALUES (2,'Tester','Open','Severity changed to Moderate');
+  `);
+  await pg.exec(migration);
+  await pg.exec(migration);
+  const result = await pg.query("SELECT priority_manual FROM incidents ORDER BY id");
+  assert.deepEqual(result.rows.map(row => row.priority_manual), [false, true, true, false]);
 });

@@ -118,7 +118,9 @@ export function incidentRoutes(app: FastifyInstance) {
             .join(" · ");
     const result = await db.query(
       `WITH changed AS (
-      UPDATE incidents SET priority=coalesce($2,priority),status=coalesce($3,status)
+      UPDATE incidents SET priority=coalesce($2,priority),
+        priority_manual=priority_manual OR $2::text IS NOT NULL,
+        status=coalesce($3,status)
       WHERE id=$1 AND ($3::text IS NULL OR (status='Closed')=($3='Open'))
       RETURNING id,status)
       INSERT INTO revisions(incident_id,username,status,note) SELECT id,$4,status,$5 FROM changed`,

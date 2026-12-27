@@ -115,6 +115,19 @@ ALTER TABLE incident_reports ADD COLUMN IF NOT EXISTS assessment jsonb;
 ALTER TABLE incidents ALTER COLUMN priority SET DEFAULT 'Undetermined';
 UPDATE incidents SET priority='Moderate' WHERE priority='Medium';
 
+-- Preserve explicit staff choices, including Undetermined, and legacy assignments
+-- that cannot be attributed to a saved report. Only classify existing rows once.
+ALTER TABLE incidents ADD COLUMN IF NOT EXISTS priority_manual boolean;
+UPDATE incidents i SET priority_manual =
+  EXISTS (SELECT FROM revisions r WHERE r.incident_id=i.id
+          AND r.note ~ '^(Severity|Priority) changed to ')
+  OR (coalesce(i.priority,'') NOT IN ('','Unassigned','Undetermined')
+      AND NOT EXISTS (SELECT FROM incident_reports r WHERE r.incident_id=i.id
+                      AND r.assessment #>> '{assessment,severity}' = i.priority))
+WHERE priority_manual IS NULL;
+ALTER TABLE incidents ALTER COLUMN priority_manual SET DEFAULT false,
+                      ALTER COLUMN priority_manual SET NOT NULL;
+
 ALTER TABLE incidents ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1,
   ADD COLUMN IF NOT EXISTS latest_at timestamptz;
 UPDATE incidents SET latest_at=coalesce((observation->>'observed_at')::timestamptz,received_at)

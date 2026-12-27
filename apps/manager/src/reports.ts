@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import {
   assessmentSchema,
   reportSchema,
+  severities,
   instructions,
   model,
   Report,
@@ -424,7 +425,9 @@ export async function processReport(archive: Archive, key: string) {
         UPDATE incident_reports SET pdf=$8 WHERE incident_id IN (SELECT incident_id FROM saved) AND version=$9
       ), assigned AS (
         UPDATE incidents SET priority=$6 WHERE id IN (SELECT incident_id FROM saved)
-        AND (priority IS NULL OR priority IN ('Undetermined','Unassigned',''))
+        AND NOT priority_manual
+        AND (priority IS NULL OR priority IN ('Undetermined','Unassigned','')
+          OR array_position($10::text[],priority) < array_position($10::text[],$6))
       ) SELECT incident_id FROM saved`,
       [
         ...params,
@@ -435,6 +438,7 @@ export async function processReport(archive: Archive, key: string) {
         job.version,
         previous ? await supersede(previous.pdf) : null,
         previous?.version,
+        severities.filter((severity) => severity !== "Undetermined"),
       ],
     );
     if (!saved.rows.length) return;
