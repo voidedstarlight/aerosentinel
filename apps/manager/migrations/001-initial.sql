@@ -104,3 +104,9 @@ CREATE TABLE IF NOT EXISTS incident_reports (
   summary text,
   pdf bytea
 );
+
+CREATE TABLE IF NOT EXISTS campus_settings (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    context text NOT NULL DEFAULT ''
+);
+INSERT INTO campus_settings DEFAULT VALUES ON CONFLICT DO NOTHING;

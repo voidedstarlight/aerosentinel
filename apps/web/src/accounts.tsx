@@ -92,7 +92,94 @@ export function AccountForm({
     </form>
   );
 }
-export function Staff({ user }: { user: Account }) {
+export function Settings({ user }: { user: Account }) {
+  return (
+    <>
+      <h1>Settings</h1>
+      <CampusContext canEdit={user.role !== "reviewer"} />
+      <section>
+        <Staff user={user} />
+      </section>
+    </>
+  );
+}
+
+function CampusContext({ canEdit }: { canEdit: boolean }) {
+  const [saved, setSaved] = useState<string>();
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const editing = draft !== undefined;
+  const value = draft ?? saved ?? "";
+
+  useEffect(() => {
+    api("campus-context")
+      .then(({ context }) => setSaved(context))
+      .catch((e) => setMessage(String(e)));
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setMessage("");
+    try {
+      const result = await api("campus-context", { context: draft }, "PUT");
+      setSaved(result.context);
+      setDraft(undefined);
+      setMessage("Context saved.");
+    } catch (e) {
+      setMessage(String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setMessage("Copied.");
+    } catch {
+      setMessage("Copy failed. Select the text and copy it manually.");
+    }
+  }
+
+  return (
+    <section className="campus">
+      <h2 id="context-title">Campus context</h2>
+      <p>Every new incident report sends the full saved text to OpenAI.</p>
+      <textarea
+        aria-labelledby="context-title"
+        readOnly={!editing || saving}
+        value={value}
+        placeholder={saved === undefined ? (message ? "" : "Loading…") :
+          editing ? "Enter campus context" : "No campus context saved yet."}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setMessage("");
+        }}
+      />
+      <div>
+        <button className="plain" disabled={!value} onClick={copy}>Copy</button>
+        {canEdit && (editing ? (
+          <>
+            <button className="plain" disabled={saving} onClick={() => {
+              setDraft(undefined);
+              setMessage("");
+            }}>Cancel</button>
+            <button disabled={saving} onClick={save}>{saving ? "Saving…" : "Save"}</button>
+          </>
+        ) : (
+          <button disabled={saved === undefined} onClick={() => {
+            setDraft(saved);
+            setMessage("");
+          }}>Edit</button>
+        ))}
+        <span role="status">{message}</span>
+      </div>
+    </section>
+  );
+}
+
+function Staff({ user }: { user: Account }) {
   const [rows, set] = useState<Account[]>([]);
   const [edit, show] = useState<Account | null | undefined>();
   const [error, fail] = useState("");
@@ -107,7 +194,7 @@ export function Staff({ user }: { user: Account }) {
   return (
     <>
       <header>
-        <h1>Staff Accounts</h1>
+        <h2>Staff accounts</h2>
         {admin && <button onClick={() => show(null)}>+ New account</button>}
       </header>
       {error}

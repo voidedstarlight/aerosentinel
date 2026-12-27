@@ -33,6 +33,14 @@ async function test() {
     await root("users", "POST", account);
     try {
       await request("login", "POST", account);
+      const original = await request("campus-context");
+      const update = { context: account.username + "\nWest gate" };
+      try {
+        await request("campus-context", "PUT", update, role === "reviewer" ? 403 : 200);
+        assert.deepEqual(await root("campus-context"), role === "reviewer" ? original : update);
+      } finally {
+        await root("campus-context", "PUT", original);
+      }
       const rows = await request("users");
       assert.ok(rows.length);
       for (const row of rows) {

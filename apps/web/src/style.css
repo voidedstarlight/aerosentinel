@@ -873,3 +873,16 @@ dialog.connect-sensor {
   margin-top: 0.4rem;
   accent-color: #126777;
 }
+.campus textarea {
+  height: 12rem;
+}
+.campus textarea:read-only {
+  background: #f4f6f8;
+}
+.campus > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}

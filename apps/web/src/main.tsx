@@ -20,7 +20,7 @@ import {
   uptime,
 } from "./inventory";
 import { ArrowLeft, Menu, X, LogOut, CircleAlert } from "lucide-react";
-import { api, AccountForm, Staff, type Account } from "./accounts";
+import { api, AccountForm, Settings, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
 import { Missions, Details, Status, Camera, Dot, Token } from "./panels";
 import pages from "./pages.json";
@@ -195,7 +195,7 @@ function Website({ user }: { user: Account }) {
     ));
   }
   function content() {
-    if (page === "staff") return <Staff user={user} />;
+    if (page === "settings") return <Settings user={user} />;
     if (page === "incidents") {
       const incidentId = Number(id);
       if (Number.isSafeInteger(incidentId) && incidentId > 0 && String(incidentId) === id) {

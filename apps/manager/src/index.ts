@@ -164,6 +164,20 @@ async function start() {
     return {};
   });
   app.get("/api/session", (req) => req.user);
+  app.get("/api/campus-context", async () => {
+    return (await db.query("SELECT context FROM campus_settings")).rows[0];
+  });
+  app.put("/api/campus-context", async (req, res) => {
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Maintenance access required" });
+    const { context } = z.strictObject({
+      context: z.string().regex(/^[^\0]*$/),
+    }).parse(req.body);
+    return (await db.query(
+      "UPDATE campus_settings SET context=$1 RETURNING context",
+      [context],
+    )).rows[0];
+  });
   app.get("/api/users", async (req) => {
     const fields =
       req.user.role === "reviewer"

@@ -54,6 +54,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   );
   const ready = (name) => load("recordings").transition(1, name, "Ready");
   await ready("day");
+  const context = "West gate\n" + "Closed after 20:00. ".repeat(500) + "Use east gate.";
+  await pg.query("UPDATE campus_settings SET context=$1", [context]);
   let calls = 0;
   const archive = async (path) =>
     path.endsWith("playback")
@@ -65,6 +67,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
         });
   t.mock.method(global, "fetch", async (url, { body }) => {
     calls++;
+    const incident = JSON.parse(JSON.parse(body).input[0].content[0].text);
+    assert.equal(incident.campus_context, context);
     assert(!body.includes("private"));
     assert.equal(
       JSON.parse(body).input[0].content.filter((c) => c.type === "input_image")
