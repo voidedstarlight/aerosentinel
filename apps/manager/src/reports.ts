@@ -8,6 +8,7 @@ import { createWriteStream } from "node:fs";
 import { promisify } from "node:util";
 import {
   assessmentSchema,
+  reportSchema,
   instructions,
   model,
   Report,
@@ -43,7 +44,6 @@ export type Incident = {
   latitude: number | null;
   longitude: number | null;
 };
-const schema = z.toJSONSchema(assessmentSchema, { target: "draft-7" });
 function campusClock() {
   const timeZone =
     process.env.CAMPUS_TIME_ZONE ||
@@ -149,7 +149,13 @@ async function supersede(bytes: Uint8Array) {
   return Buffer.from(await pdf.save());
 }
 
-async function analyze(content: Content[], key: string, merged: boolean) {
+async function analyze(
+  content: Content[],
+  key: string,
+  merged: boolean,
+  records: Set<string>,
+  assets: Set<string>,
+) {
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     signal: AbortSignal.timeout(180000),
@@ -171,7 +177,7 @@ async function analyze(content: Content[], key: string, merged: boolean) {
           type: "json_schema",
           name: "incident",
           strict: true,
-          schema,
+          schema: reportSchema(records, assets),
         },
       },
     }),
@@ -216,7 +222,7 @@ function logFailure(app: FastifyInstance, error: unknown) {
       : cause;
   const reason =
     cause instanceof Error &&
-    /^(OpenAI HTTP \d{3}|Archive returned \d{3}|Incomplete (analysis|recording)|fetch failed)$/.test(
+    /^(OpenAI HTTP \d{3}|Archive returned \d{3}|Incomplete (analysis|recording)|Invalid (media analysis|evidence reference)|fetch failed)$/.test(
       cause.message,
     )
       ? cause.message
@@ -225,11 +231,15 @@ function logFailure(app: FastifyInstance, error: unknown) {
     {
       incidentId: job?.incidentId,
       attempt: job?.attempt,
-      stage: job?.stage ?? "queue",
+      stage: job?.stage === "openai" && cause instanceof z.ZodError
+        ? "validation"
+        : job?.stage ?? "queue",
       errorType: source instanceof Error ? source.name : "Unknown",
       code:
         source instanceof Error && "code" in source ? source.code : undefined,
       reason,
+      issue: cause instanceof z.ZodError ? cause.issues[0]?.code : undefined,
+      field: cause instanceof z.ZodError ? cause.issues[0]?.path.join(".") : undefined,
     },
     "Incident report generation failed",
   );
@@ -309,9 +319,17 @@ export async function processReport(archive: Archive, key: string) {
     let content = [...context];
     let size = 0;
     const analyses: Report[] = [];
+    const batchAssets = new Set<string>();
     async function flush() {
       stage = "openai";
-      const result = await analyze(content, key, job.version > 1);
+      const result = await analyze(
+        content,
+        key,
+        job.version > 1,
+        records,
+        batchAssets,
+      );
+      batchAssets.clear();
       analyses.push(result);
       content = [...context];
       size = 0;
@@ -330,6 +348,7 @@ export async function processReport(archive: Archive, key: string) {
       for (const [index, data] of images.entries()) {
         if (size + data.length > 32_000_000 || content.length > 700)
           await flush();
+        batchAssets.add(asset.asset_id);
         size += data.length;
         content.push({
           type: "input_text",
@@ -359,8 +378,11 @@ export async function processReport(archive: Archive, key: string) {
         ],
         key,
         job.version > 1,
+        records,
+        new Set(clips.keys()),
       );
     }
+    stage = "validation";
     validateReferences(report, records, clips);
     const summary = report.executive_summary.replace(/\s+/g, " ");
     stage = "pdf";

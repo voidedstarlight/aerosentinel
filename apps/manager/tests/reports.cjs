@@ -4,6 +4,43 @@ const { PGlite } = require("@electric-sql/pglite"),
 const test = require("node:test");
 const { execFileSync } = require("node:child_process");
 const load = (name) => require("../../../dist/manager/" + name);
+
+test("invalid references expose safe diagnostic codes", () => {
+  const { validateReferences } = load("assessment");
+  for (const [id, code] of [
+    ["1", "unknown_evidence"],
+    ["observation", "unexpected_record_offsets"],
+    ["day", "invalid_clip_offsets"],
+  ]) {
+    const report = {
+      media_analysis: [{ asset_id: "day" }],
+      timeline: [{ evidence: [
+        { evidence_id: id, start_offset_seconds: 0, end_offset_seconds: 5 },
+      ] }],
+    };
+    assert.throws(
+      () => validateReferences(report, new Set(["observation"]), new Map([["day", 4]])),
+      { code, message: "Invalid evidence reference" },
+    );
+  }
+});
+
+test("reports without clips allow only record citations and no media", () => {
+  const schema = load("assessment").reportSchema(
+    new Set(["observation", "event-1"]),
+    new Set(),
+  );
+  assert.equal(schema.properties.media_analysis.maxItems, 0);
+  const alternatives = schema.$defs.evidence.anyOf;
+  assert.equal(alternatives.length, 1);
+  assert.deepEqual(alternatives[0].properties.evidence_id.enum, [
+    "observation",
+    "event-1",
+  ]);
+  assert.equal(alternatives[0].properties.start_offset_seconds.type, "null");
+  assert.equal(alternatives[0].properties.end_offset_seconds.type, "null");
+});
+
 test("confirmed mission persists and all verified clips produce one incident PDF", async (t) => {
   const dir = fs.mkdtempSync(require("node:os").tmpdir() + "/aero-test-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -163,6 +200,19 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     assert.match(incident.observation.observed_at, /2025-12-31 16:00:00/);
     assert.match(body, /15:59:45/);
     assert.equal(JSON.parse(body).text.format.strict, true);
+    const schema = JSON.parse(body).text.format.schema;
+    const [record, clip] = schema.$defs.evidence.anyOf;
+    assert.deepEqual(
+      schema.properties.timeline.items.properties.evidence.items,
+      { $ref: "#/$defs/evidence" },
+    );
+    assert(record.properties.evidence_id.enum.includes("observation"));
+    assert(!record.properties.evidence_id.enum.includes("1"));
+    const assets = incident.merged.length ? ["day", "night", "2.day"] : ["day", "night"];
+    assert.deepEqual(clip.properties.evidence_id.enum, assets);
+    assert.deepEqual(schema.properties.media_analysis.items.properties.asset_id.enum, assets);
+    assert.equal(clip.properties.start_offset_seconds.minimum, 0);
+    assert.equal(clip.properties.end_offset_seconds.minimum, 0);
     if (calls === 3)
       await pg.exec("UPDATE incidents SET priority='Critical' WHERE id=1");
     assert(!body.includes("private"));
