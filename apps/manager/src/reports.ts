@@ -154,7 +154,7 @@ async function analyze(
   key: string,
   merged: boolean,
   records: Set<string>,
-  assets: Set<string>,
+  assets: Map<string, number>,
 ) {
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -319,7 +319,7 @@ export async function processReport(archive: Archive, key: string) {
     let content = [...context];
     let size = 0;
     const analyses: Report[] = [];
-    const batchAssets = new Set<string>();
+    const batchAssets = new Map<string, number>();
     async function flush() {
       stage = "openai";
       const result = await analyze(
@@ -348,14 +348,15 @@ export async function processReport(archive: Archive, key: string) {
       for (const [index, data] of images.entries()) {
         if (size + data.length > 32_000_000 || content.length > 700)
           await flush();
-        batchAssets.add(asset.asset_id);
+        const sheetOffsets = offsets.slice(index * 9, index * 9 + 9);
+        batchAssets.set(asset.asset_id, sheetOffsets[sheetOffsets.length - 1]);
         size += data.length;
         content.push({
           type: "input_text",
           text:
             label +
             " | offsets (s) " +
-            offsets.slice(index * 9, index * 9 + 9).join(", "),
+            sheetOffsets.join(", "),
         });
         content.push({
           type: "input_image",
@@ -379,7 +380,7 @@ export async function processReport(archive: Archive, key: string) {
         key,
         job.version > 1,
         records,
-        new Set(clips.keys()),
+        clips,
       );
     }
     stage = "validation";

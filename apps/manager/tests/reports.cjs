@@ -10,7 +10,7 @@ test("invalid references expose safe diagnostic codes", () => {
   for (const [id, code] of [
     ["1", "unknown_evidence"],
     ["observation", "unexpected_record_offsets"],
-    ["day", "invalid_clip_offsets"],
+    ["day", "clip_offset_out_of_range"],
   ]) {
     const report = {
       media_analysis: [{ asset_id: "day" }],
@@ -25,10 +25,34 @@ test("invalid references expose safe diagnostic codes", () => {
   }
 });
 
+test("each citation is bounded by its own last frame", () => {
+  const { reportSchema, validateReferences } = load("assessment");
+  const clips = new Map([["basler", 34.75], ["purethermal", 34.875]]);
+  const records = new Set(["observation"]);
+  const schema = reportSchema(records, clips);
+  const [, visible, thermal] = schema.$defs.evidence.anyOf;
+  assert.deepEqual(visible.properties.evidence_id.enum, ["basler"]);
+  assert.equal(visible.properties.end_offset_seconds.maximum, 34.75);
+  assert.deepEqual(thermal.properties.evidence_id.enum, ["purethermal"]);
+  assert.equal(thermal.properties.start_offset_seconds.maximum, 34.875);
+  const check = (start, end) => validateReferences({
+    media_analysis: [...clips.keys()].map(asset_id => ({ asset_id })),
+    timeline: [{
+      evidence_id: "basler",
+      start_offset_seconds: start,
+      end_offset_seconds: end,
+    }],
+  }, records, clips);
+  check(34.75, 34.75);
+  assert.throws(() => check(0, 35), { code: "clip_offset_out_of_range" });
+  assert.throws(() => check(2, 1), { code: "reversed_clip_offsets" });
+  assert.throws(() => check(null, 1), { code: "missing_clip_offsets" });
+});
+
 test("reports without clips allow only record citations and no media", () => {
   const schema = load("assessment").reportSchema(
     new Set(["observation", "event-1"]),
-    new Set(),
+    new Map(),
   );
   assert.equal(schema.properties.media_analysis.maxItems, 0);
   const alternatives = schema.$defs.evidence.anyOf;
@@ -213,6 +237,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     assert.deepEqual(schema.properties.media_analysis.items.properties.asset_id.enum, assets);
     assert.equal(clip.properties.start_offset_seconds.minimum, 0);
     assert.equal(clip.properties.end_offset_seconds.minimum, 0);
+    assert.equal(clip.properties.start_offset_seconds.maximum, 29.8);
+    assert.equal(clip.properties.end_offset_seconds.maximum, 29.8);
     if (calls === 3)
       await pg.exec("UPDATE incidents SET priority='Critical' WHERE id=1");
     assert(!body.includes("private"));
