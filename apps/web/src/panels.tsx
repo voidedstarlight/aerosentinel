@@ -1,3 +1,4 @@
+import { Severity, levels } from "./Severity";
 import { RecordingProgress } from "./RecordingProgress";
 import { api } from "./accounts";
 import { useRecords, incidentTitle } from "./inventory";
@@ -64,6 +65,7 @@ export function Camera({ type }: { type: string }) {
 
 type Detail = {
   report: "ready" | "failed" | "disabled" | "pending" | "unqueued";
+  assessment_statement: string | null;
   summary: string | null;
   id: number;
   status: string;
@@ -190,21 +192,19 @@ export function Details({
             <ArrowLeft />
           </button>
           <span>#{c.id}</span>
-          {incidentTitle(observation.type)}
+          {c.assessment_statement || incidentTitle(observation.type)}
         </h1>
         <p className="muted">
           <b className={open ? "" : "closed"}>{c.status.toUpperCase()}</b>  | {" "}
+          <Severity value={c.priority} iconOnly />
           <select
-            aria-label="Priority"
+            aria-label="Severity"
             className="priority"
             disabled={!manage || busy}
-            value={c.priority ?? ""}
+            value={c.priority ?? "Undetermined"}
             onChange={(e) => save({ priority: e.target.value })}
           >
-            <option value="" disabled>
-              Unassigned
-            </option>
-            {["Critical", "High", "Medium", "Low"].map((p) => (
+            {levels.map((p) => (
               <option key={p}>{p}</option>
             ))}
           </select>
@@ -213,8 +213,13 @@ export function Details({
         {failed && <p role="alert">Refresh failed. Showing last known data.</p>}
         {error && <p role="alert">{error}</p>}
         <p>
+          {incidentTitle(observation.type)}:{" "}
           {Object.entries(observation.data)
             .filter(([, v]) => typeof v === "number")
+            .sort(([a], [b]) => {
+              const order = (key: string) => key === "delta_c" ? 0 : key === "threshold_c" ? 1 : 2;
+              return order(a) - order(b);
+            })
             .map(([k, v]) => measurement(k, v))
             .join(" · ")}
         </p>

@@ -1,3 +1,4 @@
+import { Severity } from "./Severity";
 import { subscribe } from "./updates";
 import type { NodeInfo } from "@aerosentinel/types";
 import { LocationPicker } from "./CampusMap";
@@ -18,7 +19,7 @@ type Row = {
   filters: Record<string, string>;
 };
 const widths: Record<string, number[]> = {
-  "All incidents": [190, 90, 335, 350, 215, 170, 185, 210, 93],
+  "All incidents": [115, 60, 245, 320, 186, 218, 145, 140, 155, 170, 84],
   Sensors: [170, 101, 254, 186, 339, 120, 268, 186, 193],
 };
 function Inventory({
@@ -172,6 +173,8 @@ function Inventory({
 }
 
 type IncidentRecord = {
+  priority: string | null;
+  assessment_statement: string | null;
   id: number;
   status: string;
   device_id: string;
@@ -259,7 +262,7 @@ export function IncidentList({ device, go }: { device?: string; go: (url: string
             {cases.map((c) => (
               <li key={c.id} className="case">
                 <IncidentLink id={c.id} go={go}>
-                  #{c.id} {incidentTitle(c.type)}
+                  #{c.id} {c.assessment_statement || incidentTitle(c.type)}
                 </IncidentLink>
                 <span>
                   <b className={c.status === "Closed" ? "ok" : "hot"}>{c.status}</b>
@@ -292,7 +295,9 @@ export function IncidentList({ device, go }: { device?: string; go: (url: string
         "Status",
         "ID",
         "Timestamp",
-        "Incident Type",
+        "Incident",
+        "Severity",
+        "Detection Type",
         "Area",
         "Temperature",
         "Sensor ID",
@@ -307,7 +312,8 @@ export function IncidentList({ device, go }: { device?: string; go: (url: string
             Status: c.status,
             "Sensor ID": c.device_id,
             Area: c.zone_id,
-            "Incident Type": title,
+            "Detection Type": title,
+            Severity: c.priority ?? "Undetermined",
           },
           cells: [
             <span className={c.status === "Closed" ? "ok" : "hot"}>
@@ -315,6 +321,8 @@ export function IncidentList({ device, go }: { device?: string; go: (url: string
             </span>,
             <IncidentLink id={c.id} go={go}>{c.id}</IncidentLink>,
             new Date(c.observed_at).toLocaleString(),
+            c.assessment_statement || "—",
+            <Severity value={c.priority} />,
             title,
             c.zone_id,
             c.temperature == null ? "—" : c.temperature.toFixed(2) + " °C",

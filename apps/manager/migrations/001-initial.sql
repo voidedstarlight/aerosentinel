@@ -110,3 +110,7 @@ CREATE TABLE IF NOT EXISTS campus_settings (
     context text NOT NULL DEFAULT ''
 );
 INSERT INTO campus_settings DEFAULT VALUES ON CONFLICT DO NOTHING;
+
+ALTER TABLE incident_reports ADD COLUMN IF NOT EXISTS assessment jsonb;
+ALTER TABLE incidents ALTER COLUMN priority SET DEFAULT 'Undetermined';
+UPDATE incidents SET priority='Moderate' WHERE priority='Medium';

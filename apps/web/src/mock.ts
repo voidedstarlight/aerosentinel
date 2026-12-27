@@ -89,7 +89,7 @@ export const incidents = Array.from({ length: 86 }, (_, index) => {
     "AB1",
     "2026/02/14 09:33",
     "Mock data",
-    id === 79 ? "Medium" : "Low",
+    id === 79 ? "Moderate" : "Low",
   ];
   return {
     id,

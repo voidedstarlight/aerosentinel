@@ -1,3 +1,4 @@
+import { severities } from "./assessment";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { db } from "./store";
@@ -12,7 +13,7 @@ export function incidentRoutes(app: FastifyInstance) {
     const { rows } = await db.query(
       `
       SELECT i.id,i.status,i.priority,i.device_id,i.observation-'upload_hash' observation,
-        n.longitude,n.latitude,r.summary,
+        n.longitude,n.latitude,r.summary,r.assessment #>> '{assessment,assessment_statement}' AS assessment_statement,
         CASE WHEN r.pdf IS NOT NULL THEN 'ready'
              WHEN r.retry_at IS NULL AND r.incident_id IS NOT NULL THEN 'failed'
              WHEN NOT $2::boolean THEN 'disabled'
@@ -85,7 +86,7 @@ export function incidentRoutes(app: FastifyInstance) {
     const change = z
       .union([
         z.strictObject({
-          priority: z.enum(["Critical", "High", "Medium", "Low"]),
+          priority: z.enum(severities),
         }),
         z
           .strictObject({
@@ -102,7 +103,7 @@ export function incidentRoutes(app: FastifyInstance) {
     const priority = "priority" in change ? change.priority : null;
     const note =
       "priority" in change
-        ? "Priority changed to " + priority
+        ? "Severity changed to " + priority
         : [status === "Closed" ? change.reason : "Reopened", change.note.trim()]
             .filter(Boolean)
             .join(" · ");

@@ -554,7 +554,7 @@ nav.expanded.onmap {
 .inventory .Low {
   color: var(--green);
 }
-.inventory .Medium,
+
 .inventory td > svg {
   color: #ebac19;
 }
@@ -613,7 +613,7 @@ nav.expanded.onmap {
   text-align: center;
 }
 .inventory table[aria-label="Sensors"] td:nth-child(5),
-.inventory table[aria-label="All incidents"] td:nth-child(7) {
+.inventory table[aria-label="All incidents"] td:nth-child(9) {
   text-align: left;
 }
 .inventory tr:nth-child(odd) td {
@@ -885,4 +885,22 @@ dialog.connect-sensor {
   flex-wrap: wrap;
   gap: 0.6rem;
   margin-top: 0.5rem;
+}
+
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  vertical-align: middle;
+  font-weight: 600;
+  color: #526476;
+}
+.severity.Critical, .severity.High { color: var(--red); }
+.severity.Moderate { color: #946000; }
+.severity.Low, .severity.Informational { color: #126777; }
+
+.inventory table[aria-label="All incidents"] td:nth-child(4) {
+  min-width: 12rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

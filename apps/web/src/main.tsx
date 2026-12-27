@@ -1,3 +1,4 @@
+import { Severity } from "./Severity";
 import { onNotice } from "./updates";
 import { IncidentLink } from "./IncidentLink";
 import { SensorCameras } from "./SensorCameras";
@@ -187,7 +188,7 @@ function Website({ user }: { user: Account }) {
             "Landed 2026/12/01 19:33  |  Flight time 5:23"
           ) : (
             <>
-              <b>⏶ {c.priority.toUpperCase()}</b>  |  {c.date}
+              <Severity value={c.priority} />  |  {c.date}
             </>
           )}
         </span>

@@ -58,6 +58,7 @@ services:
         condition: service_started
     environment:
       OPENAI_KEY: "${OPENAI_KEY:-}"
+      CAMPUS_TIME_ZONE: "${CAMPUS_TIME_ZONE:-America/Los_Angeles}"
       BEHIND_REVERSE_PROXY: "true"
       MEDIA_PUBLISH_PASSWORD: "${MEDIA_PUBLISH_PASSWORD:?Set MEDIA_PUBLISH_PASSWORD}"
       GROUND_STREAM_ID: "${GROUND_STREAM_ID}"

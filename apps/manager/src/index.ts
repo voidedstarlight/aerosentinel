@@ -395,13 +395,14 @@ async function start() {
     const { device } = z.object({ device: deviceId.optional() }).parse(req.query);
     const { rows } = await db.query(`
       SELECT i.id, COALESCE(i.device_id, 'Deleted sensor') AS device_id, i.status,
+             i.priority,r.assessment #>> '{assessment,assessment_statement}' AS assessment_statement,
              i.observation->>'observed_at' AS observed_at,
              i.observation->>'zone_id' AS zone_id,
              i.observation->>'rule_revision' AS rule_revision,
              i.observation->>'type' AS type,
              i.observation->'data'->'temperature_c' AS temperature,
              (SELECT count(*)::integer FROM assets WHERE incident_id=i.id) AS artifacts
-      FROM incidents i
+      FROM incidents i LEFT JOIN incident_reports r ON r.incident_id=i.id
       WHERE i.observation->>'mock' IS DISTINCT FROM 'true'
         AND ($1::text IS NULL OR i.device_id = $1)
       ORDER BY i.id DESC`, [device ?? null]);
