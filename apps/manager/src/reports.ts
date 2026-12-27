@@ -68,7 +68,26 @@ function campusClock() {
   return { timeZone, local };
 }
 
-async function frames(response: Response) {
+// Keep the first available frame per trigger-aligned interval. Never fill gaps.
+export function sampleFrames(timestamps: number[], triggerSeconds: number) {
+  if (!Number.isFinite(triggerSeconds)) throw Error("Invalid recording trigger");
+  const indices: number[] = [];
+  const offsets: number[] = [];
+  let previous: number | undefined;
+  for (const [index, seconds] of timestamps.entries()) {
+    if (!Number.isFinite(seconds)) throw Error("Invalid frame timestamp");
+    const relative = Math.round((seconds - triggerSeconds) * 1_000_000);
+    const interval = relative >= 0 && relative < 5_000_000 ? 125_000 : 500_000;
+    const start = Math.floor(relative / interval) * interval;
+    if (start === previous) continue;
+    previous = start;
+    indices.push(index);
+    offsets.push(seconds);
+  }
+  return { indices, offsets };
+}
+
+async function frames(response: Response, triggerSeconds: number) {
   const dir = await mkdtemp(join(tmpdir(), "incident-"));
   try {
     const path = join(dir, "clip.mp4");
@@ -92,10 +111,13 @@ async function frames(response: Response) {
       ],
       { timeout: 60000 },
     );
-    const offsets = JSON.parse(stdout).frames.map(
+    const timestamps = JSON.parse(stdout).frames.map(
       (frame: { best_effort_timestamp_time: string }) =>
         Number(frame.best_effort_timestamp_time),
     );
+    const { indices, offsets } = sampleFrames(timestamps, triggerSeconds);
+    if (!indices.length) throw Error("Incomplete recording");
+    const select = indices.map((index) => `eq(n,${index})`).join("+");
     await promisify(execFile)(
       "ffmpeg",
       [
@@ -110,7 +132,7 @@ async function frames(response: Response) {
         "-i",
         path,
         "-vf",
-        "scale=384:288:force_original_aspect_ratio=decrease,tile=3x3:padding=2",
+        `select='${select}',scale=768:432:force_original_aspect_ratio=decrease`,
         "-fps_mode",
         "passthrough",
         "-q:v",
@@ -120,7 +142,7 @@ async function frames(response: Response) {
       { timeout: 60000 },
     );
     const files = (await readdir(dir)).filter((f) => f.endsWith(".jpg")).sort();
-    if (!files.length || files.length !== Math.ceil(offsets.length / 9))
+    if (files.length !== offsets.length)
       throw Error("Incomplete recording");
     return {
       offsets,
@@ -341,22 +363,21 @@ export async function processReport(archive: Archive, key: string) {
       const capture = await (await archive(path)).json();
       const playback = await archive(path + "/playback");
       stage = "frames";
-      const { images, offsets } = await frames(playback);
+      const triggerSeconds =
+        (Date.parse(capture.triggered_at) - Date.parse(capture.started_at)) / 1000;
+      const { images, offsets } = await frames(playback, triggerSeconds);
       clips.set(asset.asset_id, offsets[offsets.length - 1]);
-      const label = `asset_id=${asset.asset_id} · ${asset.asset_id}.mp4 (${capture.type_code}, ${asset.coverage}) from ${local(capture.started_at)} to ${local(capture.ended_at)}, all ${offsets.length} frames`;
+      const label = `asset_id=${asset.asset_id} · ${asset.asset_id}.mp4 (${capture.type_code}, ${asset.coverage}) from ${local(capture.started_at)} to ${local(capture.ended_at)}, ${offsets.length} sampled frames, trigger at ${triggerSeconds}s`;
       media.push(label);
       for (const [index, data] of images.entries()) {
         if (size + data.length > 32_000_000 || content.length > 700)
           await flush();
-        const sheetOffsets = offsets.slice(index * 9, index * 9 + 9);
-        batchAssets.set(asset.asset_id, sheetOffsets[sheetOffsets.length - 1]);
+        const offset = offsets[index];
+        batchAssets.set(asset.asset_id, offset);
         size += data.length;
         content.push({
           type: "input_text",
-          text:
-            label +
-            " | offsets (s) " +
-            sheetOffsets.join(", "),
+          text: label + " | offset (s) " + offset,
         });
         content.push({
           type: "input_image",

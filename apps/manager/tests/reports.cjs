@@ -5,6 +5,21 @@ const test = require("node:test");
 const { execFileSync } = require("node:child_process");
 const load = (name) => require("../../../dist/manager/" + name);
 
+test("sample at 2/8/2 FPS around the recording trigger", () => {
+  const { sampleFrames } = load("reports");
+  const times = Array.from({ length: 35 * 8 }, (_, i) => i / 8);
+  const { offsets } = sampleFrames(times, 5);
+  assert.equal(offsets.length, 100);
+  assert.deepEqual(offsets.slice(0, 10), times.filter(t => t < 5 && t % 0.5 === 0));
+  assert.deepEqual(offsets.slice(10, 50), times.slice(40, 80));
+  assert.deepEqual(offsets.slice(50), times.filter(t => t >= 10 && t % 0.5 === 0));
+  // A partial clip begins four seconds after the trigger and has a gap.
+  assert.deepEqual(
+    sampleFrames([0, 0.05, 0.125, 0.875, 1, 1.125, 1.5], -4).indices,
+    [0, 2, 3, 4, 6],
+  );
+});
+
 test("invalid references expose safe diagnostic codes", () => {
   const { validateReferences } = load("assessment");
   for (const [id, code] of [
@@ -213,12 +228,14 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     path.endsWith("playback")
       ? new Response(fs.readFileSync(clip))
       : Response.json({
+          triggered_at: "2026-01-01T00:00:00Z",
           started_at: "2025-12-31T23:59:45Z",
           ended_at: "2026-01-01T00:00:15Z",
           type_code: "fixed_visible",
         });
   t.mock.method(global, "fetch", async (url, { body }) => {
     calls++;
+    assert.equal(JSON.parse(body).model, "gpt-5.4");
     const incident = JSON.parse(JSON.parse(body).input[0].content[0].text);
     assert.equal(incident.campus_context, context);
     assert.match(incident.observation.observed_at, /2025-12-31 16:00:00/);
@@ -237,15 +254,15 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     assert.deepEqual(schema.properties.media_analysis.items.properties.asset_id.enum, assets);
     assert.equal(clip.properties.start_offset_seconds.minimum, 0);
     assert.equal(clip.properties.end_offset_seconds.minimum, 0);
-    assert.equal(clip.properties.start_offset_seconds.maximum, 29.8);
-    assert.equal(clip.properties.end_offset_seconds.maximum, 29.8);
+    assert.equal(clip.properties.start_offset_seconds.maximum, 29.6);
+    assert.equal(clip.properties.end_offset_seconds.maximum, 29.6);
     if (calls === 3)
       await pg.exec("UPDATE incidents SET priority='Critical' WHERE id=1");
     assert(!body.includes("private"));
     assert.equal(
       JSON.parse(body).input[0].content.filter((c) => c.type === "input_image")
         .length,
-      incident.merged.length ? 51 : 34,
+      assets.length * 75,
     );
     if (incident.merged.length) {
       assert.deepEqual(
