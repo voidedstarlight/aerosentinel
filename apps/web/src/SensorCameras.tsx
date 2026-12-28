@@ -1,3 +1,4 @@
+import { WhepPreview } from "./WhepPreview";
 import { useEffect, useRef, useState } from "react";
 import { api } from "./accounts";
 import type { SensorRecord } from "./inventory";
@@ -24,8 +25,7 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
           <p>{source.status === "fault" ? "Camera unavailable" : "Camera starting…"}</p>
         ) : (
           <CameraStream
-            device={sensor.device_id}
-            source={source.name}
+            endpoint={`streams/${encodeURIComponent(sensor.device_id)}/${encodeURIComponent(source.name)}`}
             label={label}
             aspectRatio={source.aspect_ratio}
           />
@@ -35,11 +35,15 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
   });
 }
 
+export function FpvCamera() {
+  return <CameraStream endpoint="drone/stream" label="FPV Camera" fpv />;
+}
+
 function CameraStream({
-  device, source, label, aspectRatio,
+  endpoint, fpv, label, aspectRatio,
 }: {
-  device: string;
-  source: string;
+  endpoint: string;
+  fpv?: boolean;
   label: string;
   aspectRatio?: number | null;
 }) {
@@ -56,10 +60,7 @@ function CameraStream({
     async function send() {
       if (stopped) return;
       try {
-        const lease = await api(
-          `streams/${encodeURIComponent(device)}/${encodeURIComponent(source)}`,
-          { viewer, fps },
-        );
+        const lease = await api(endpoint, { viewer, fps });
         if (stopped) return;
         setPath(lease.path);
         // Renew halfway through the manager's 30-second lease.
@@ -75,7 +76,7 @@ function CameraStream({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [device, source, fps]);
+  }, [endpoint, fps]);
 
   return (
     <>
@@ -94,12 +95,14 @@ function CameraStream({
           ))}
         </div>
       </div>
-      {path ? (
-        <JpegPreview key={path} path={path} label={label} aspectRatio={aspectRatio} />
-      ) : (
+      {!path ? (
         <p role="status">
           {path === null ? "Stream unavailable. Retrying…" : "Connecting…"}
         </p>
+      ) : fpv ? (
+        <WhepPreview key={path} path={path} />
+      ) : (
+        <JpegPreview key={path} path={path} label={label} aspectRatio={aspectRatio} />
       )}
     </>
   );

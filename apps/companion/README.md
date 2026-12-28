@@ -28,12 +28,10 @@ after changing settings. The container needs no network.
 
 ## Ground station
 
-Use the [ground installer](../../README.md#4-ground-station). The base Compose
-file includes bluenviron/mavp2p. Set RADIO_DEVICE to a persistent
-/dev/serial/by-id path if possible, RADIO_GID to its numeric group, RADIO_BAUD
-to the ground radio's local serial speed (default 57600) and MAV_SYSTEM to
-the aircraft ID (default 1). Keep the video device configuration as before.
-Start with ./start.sh. Only mavp2p should open the serial device. For QGroundControl
+Use the [ground installer](../../README.md#4-ground-station). The installer
+detects the radio and capture adapter, prompts for the local serial speed
+(default 57600), and starts the services. Set MAV_SYSTEM in .env if the
+aircraft ID differs from 1, then run ./start.sh. Only mavp2p should open the serial device. For QGroundControl
 add a UDP link with a free local port and a target of 127.0.0.1:14552.
 The ground publisher receives on port 14551 inside the router's network namespace.
 

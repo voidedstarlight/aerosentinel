@@ -94,9 +94,10 @@ PNNX 20260526 with `yolo export model=yolo11n.pt format=ncnn imgsz=416,640`.
 
 You can connect the PureThermal after installing the sensor service. Restart the
 sensor container after connecting it so the service scans the host's
-`/dev/v4l/by-id` directory at startup. If the host uses a video group ID other
-than 44, set `VIDEO_GID` in `.env` and recreate the container. Use
-`getent group video` to check the host's group ID. Without a matching camera,
+`/dev/v4l/by-id` directory at startup. The installer records the PureThermal device's numeric group in
+`VIDEO_GID`. Without a camera it uses the host's `video` group, falling back
+to 44. If a camera added later uses a different group, update `VIDEO_GID`
+in `.env` and recreate the container. Without a matching camera,
 the thermal source is absent from health reports.
 
 Keep the scene clear during the first 30 seconds while `purethermal` reports
@@ -139,11 +140,11 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-ground.sh 192.168.1.100
 ```
 
-The first install leaves the publisher stopped. Set `RADIO_DEVICE`, `RADIO_GID` and `RADIO_BAUD` for the SiK adapter in `.env`. Only mavp2p opens the radio. Set `VIDEO_DEVICE` and `VIDEO_GID` in `.env` for the capture adapter. Check the group with `stat -c %g /dev/video6`. Publishing defaults to disabled. Set `FPV_PUBLISH_ENABLED=true` when ready.
+Connect one FTDI FT231X radio and one MACROSILICON capture adapter before installation. The installer saves their persistent by-id paths and device group IDs in `.env` and starts the station. To select between multiple adapters, export `RADIO_DEVICE` and `VIDEO_DEVICE` with the desired absolute paths before installation. Re-enrollment preserves existing device paths and GIDs.
 
-```bash
-docker compose --env-file defaults.env --env-file .env --env-file release.env up -d ground
-```
+Enter the ground radio's local serial speed at the `RADIO_BAUD` prompt. Enter accepts the saved value or 57600 on first install. To check, close any other program using the radio, select its COM port in Mission Planner, try 57600 with the vehicle disconnected, then choose **Initial Setup → Optional Hardware → SiK Radio → Load Settings**. Read **Local → Baud**. A value of 57 means 57600. The air speed is a separate setting. See the [SiK configuration guide](https://ardupilot.org/copter/docs/common-configuring-a-telemetry-radio-using-mission-planner.html).
+
+Opening the Drone page requests 1920×1080 H.264 over MediaMTX using WHIP and WHEP. Allow UDP 8189 to the manager. The shared stream uses the highest active request (0.2, 2 or 8 fps) and stops when the last 30-second viewer lease expires. Set `FPV_PUBLISH_ENABLED=false` in `.env` and run `./start.sh` to disable capture while keeping telemetry.
 
 ### 5. MAVLink companion
 

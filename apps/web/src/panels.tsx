@@ -34,7 +34,7 @@ export function Missions({ rows }: { rows: React.ReactNode[] }) {
 }
 export function Camera({ type }: { type: string }) {
   const [live, set] = useState(false);
-  const preview = type === "FPV" || type === "Loiter";
+  const preview = type === "Loiter";
   return (
     <>
       <h2>{type} Camera</h2>
@@ -55,7 +55,7 @@ export function Camera({ type }: { type: string }) {
           {live
             ? "Close mock preview"
             : (preview ? "Preview " : "View ") +
-              (type === "FPV" ? type : type.toLowerCase()) +
+              type.toLowerCase() +
               " camera stream"}
         </button>
       </div>

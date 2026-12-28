@@ -25,6 +25,23 @@ case "$url" in
     if [[ ${CORRUPT:-} && $url == *.tar.gz ]]; then echo bad >> "$dest"; fi ;;
 esac
 CURL
+# Redirect installer discovery to by-id symlinks without creating host devices.
+export real_python=$(command -v python3) fixtures_dev="$tmp/dev"
+mkdir -p "$fixtures_dev"/{serial,v4l}/by-id
+radio="$fixtures_dev/serial/by-id/usb-FTDI_FT231X_USB_UART_DU0E69BX-if00-port0"
+video="$fixtures_dev/v4l/by-id/usb-MACROSILICON_USB3.0_Capture_12843280-video-index0"
+ln -s /dev/null "$radio"
+ln -s /dev/zero "$video"
+ln -s /dev/null "${video%0}1"
+ln -s /dev/null "$fixtures_dev/v4l/by-id/usb-GroupGets_PureThermal_x-video-index0"
+cat >"$tmp/bin/python3" <<'PYTHON'
+#!/usr/bin/env bash
+if [[ ${2:-} == ground || ${2:-} == sensor ]]; then
+  sed "s|/dev/|$fixtures_dev/|g" | "$real_python" "$@"
+else
+  exec "$real_python" "$@"
+fi
+PYTHON
 chmod +x "$tmp/bin/"*
 unset GH_TOKEN
 token=$(printf '%043d=.%064d' 0 1)
@@ -34,7 +51,7 @@ for app in manager sensor ground companion; do
   if [[ $app == companion ]]; then
     bash "$fixtures/install-companion.sh" </dev/null
   else
-    printf 'localhost\n%s\n' "$token" | bash "$fixtures/install-$app.sh"
+    printf 'localhost\n%s\n115200\n' "$token" | bash "$fixtures/install-$app.sh"
   fi
   test -s .env
   compose_args='compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml'
@@ -49,7 +66,15 @@ for app in manager sensor ground companion; do
     grep -q '/download/companion-v1.2.3/' requests
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
   elif [[ $app != manager ]]; then
-    if [[ $app == ground ]]; then grep -q "bluenviron/mavp2p:" compose.yaml; fi
+    if [[ $app == ground ]]; then
+      grep -q "bluenviron/mavp2p:" compose.yaml
+      grep -Fxq "RADIO_DEVICE=$radio" .env
+      grep -Fxq "VIDEO_DEVICE=$video" .env
+      grep -Fxq "RADIO_GID=$(stat -Lc %g "$radio")" .env
+      grep -Fxq "RADIO_BAUD=115200" .env
+      if ./install.sh localhost "$token" <<< invalid; then exit 1; fi
+    fi
+    grep -Fxq "VIDEO_GID=$(stat -Lc %g /dev/null)" .env
     if [[ $app == sensor ]]; then
       grep -qx 'DEVICE_ID=East sensor' .env
       grep -qx 'ZONE_ID=East yard' .env
@@ -59,7 +84,8 @@ for app in manager sensor ground companion; do
         grep -qx MANAGER_HOST=localhost .env
       done
     fi
-    ./install.sh localhost "$token"
+    ./install.sh localhost "$token" <<< ""
+    if [[ $app == ground ]]; then grep -Fxq "RADIO_BAUD=115200" .env; fi
     test "$(grep -c ' pull$' calls)" = 1
     expected=2
     if [[ $app == sensor ]]; then expected=4; fi

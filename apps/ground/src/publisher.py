@@ -12,12 +12,44 @@ import subprocess
 import httpx
 from companion import Companion
 from whip import send_video
-from aiortc.contrib.media import MediaPlayer
+from aiortc import VideoStreamTrack
+from aiortc.mediastreams import MediaStreamError, VIDEO_TIME_BASE
+from av import VideoFrame
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 log = logging.getLogger(__name__)
+
+
+class FpvTrack(VideoStreamTrack):
+    """Drain capture continuously, sending only requested frames to the H.264 encoder."""
+
+    def __init__(self, pipe, rate):
+        super().__init__()
+        self.pipe = pipe
+        self.rate = rate
+        self.index = -1
+        self.last = None
+
+    async def recv(self):
+        while True:
+            data = await asyncio.to_thread(self.pipe.read, 1920 * 1080 * 3 // 2)
+            if len(data) != 1920 * 1080 * 3 // 2:
+                self.stop()
+                raise MediaStreamError
+            self.index += 1
+            if self.last is None or (self.index - self.last) * self.rate() >= 8:
+                break
+        self.last = self.index
+        frame = VideoFrame(1920, 1080, "yuv420p")
+        offset = 0
+        for plane in frame.planes:
+            plane.update(memoryview(data)[offset:offset + plane.buffer_size])
+            offset += plane.buffer_size
+        frame.pts = self.index * 90000 // 8
+        frame.time_base = VIDEO_TIME_BASE
+        return frame
 
 
 async def session(socket, companion):
@@ -29,12 +61,37 @@ async def session(socket, companion):
         state = status
         changed.set()
 
-    async def capture():
-        try:
-            await publish(report)
-        except Exception:
-            log.exception("FPV publishing interrupted")
+    async def capture(rate):
+        while True:
+            try:
+                await publish(report, rate)
+            except Exception:
+                log.exception("FPV publishing interrupted")
             report("interrupted")
+            await asyncio.sleep(3)
+
+    async def control():
+        active = None
+        rate = 0
+        enabled = os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true"
+        try:
+            async for message in socket:
+                fps = json.loads(message)["fps"]
+                if not enabled or fps == rate or fps not in (0, 0.2, 2, 8):
+                    continue
+                rate = fps
+                if active and rate:
+                    continue
+                if active:
+                    active.cancel()
+                    await asyncio.gather(active, return_exceptions=True)
+                active = asyncio.create_task(capture(lambda: rate)) if rate else None
+                if not active:
+                    report("off")
+        finally:
+            if active:
+                active.cancel()
+                await asyncio.gather(active, return_exceptions=True)
 
     async def send_reports():
         while True:
@@ -49,11 +106,9 @@ async def session(socket, companion):
                 pass
 
     # Only the station holding the manager connection can publish FPV.
-    tasks = [asyncio.create_task(send_reports()), asyncio.create_task(socket.wait_closed())]
-    if os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true":
-        tasks.append(asyncio.create_task(capture()))
+    tasks = [asyncio.create_task(send_reports()), asyncio.create_task(control())]
     try:
-        done, _ = await asyncio.wait(tasks[:2], return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
             task.result()
     finally:
@@ -75,7 +130,7 @@ async def report_status(endpoint, tls, auth, companion):
         await asyncio.sleep(3)
 
 
-async def publish(report):
+async def publish(report, rate):
     endpoint = httpx.URL(os.environ["WHIP_URL"])
     if endpoint.scheme != "https" or not endpoint.host or endpoint.userinfo:
         raise ValueError("WHIP_URL must be an HTTPS endpoint without credentials")
@@ -94,38 +149,20 @@ async def publish(report):
     if input_format:
         capture.extend(["-input_format", input_format])
     capture.extend([
-        "-i", device, "-an", "-c:v", "libx264", "-preset", "ultrafast",
-        "-tune", "zerolatency", "-profile:v", "baseline", "-pix_fmt", "yuv420p",
-        "-g", "30", "-bf", "0", "-f", "mpegts", "-muxdelay", "0",
-        "-flush_packets", "1", "pipe:1",
+        "-i", device, "-an", "-vf", "fps=8,scale=1920:1080",
+        "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1",
     ])
 
     stop = asyncio.Event()
     report("starting")
-    log.info("Opening %s at 1920x1080, 30 fps", device)
-    with subprocess.Popen(capture, stdout=subprocess.PIPE) as encoder:
-        def stop_capture():
-            stop.set()
-            encoder.kill()
-
+    log.info("Opening %s at 1920x1080", device)
+    with subprocess.Popen(capture, stdout=subprocess.PIPE) as camera:
+        track = FpvTrack(camera.stdout, rate)
         try:
-            try:
-                source = await asyncio.to_thread(
-                    MediaPlayer, encoder.stdout, format="mpegts", decode=False,
-                    options={"probesize": "32768", "analyzeduration": "500000"},
-                )
-            except Exception:
-                if stop.is_set():
-                    return
-                raise
-            if source.video is None:
-                raise RuntimeError("Capture encoder has no H.264 video track")
-            try:
-                await send_video(source.video, endpoint, tls, auth, stop, report, encoder.kill)
-            finally:
-                source.video.stop()
+            await send_video(track, endpoint, tls, auth, stop, report, camera.kill)
         finally:
-            stop_capture()
+            camera.kill()
+            track.stop()
 
 
 async def run():

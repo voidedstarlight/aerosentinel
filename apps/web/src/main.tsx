@@ -2,7 +2,7 @@ import { GroundStations } from "./GroundStations";
 import { Severity } from "./Severity";
 import { onNotice } from "./updates";
 import { IncidentLink } from "./IncidentLink";
-import { SensorCameras } from "./SensorCameras";
+import { SensorCameras, FpvCamera } from "./SensorCameras";
 import {
   CampusMap,
   DronePin,
@@ -433,12 +433,7 @@ function Website({ user }: { user: Account }) {
                     19:33  |  Current flight time 0:20
                   </span>
                 </button>
-                <h2>FPV Camera</h2>
-                <img
-                  className="mission-feed"
-                  src="/assets/fpv.png"
-                  alt="Simulated FPV camera view"
-                />
+                <FpvCamera />
                 <h2>Override Controls</h2>
                 Connect a USB controller to override flight controls
               </>
@@ -473,7 +468,7 @@ function Website({ user }: { user: Account }) {
               <h2>Loiter camera will start recording automatically</h2>
             ) : (
               <>
-                <Camera type="FPV" />
+                <FpvCamera />
                 <Camera type="Loiter" />
               </>
             )}

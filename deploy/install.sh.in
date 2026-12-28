@@ -40,6 +40,7 @@ fi
 stage=$(mktemp -d "$PWD/.installing.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 envfile="$stage/.env"
+touch "$envfile"
 unset COMPOSE_FILE COMPOSE_PROJECT_NAME "${app^^}_IMAGE" "${app^^}_VERSION"
 compose=(docker compose --env-file defaults.env --env-file "$envfile" --env-file release.env -f compose.yaml)
 image=$(sed -n "s/^${app^^}_IMAGE=//p" release.env)
@@ -81,6 +82,66 @@ else
   if $existing; then
     sed -E '/^(MANAGER_HOST|WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
   fi
+  if [[ $app == ground ]]; then
+    baud=$(sed -n 's/^RADIO_BAUD=//p' "$envfile" | tail -1)
+    if [[ -z $baud ]]; then baud=$(sed -n 's/^RADIO_BAUD=//p' defaults.env); fi
+    read -rp "RADIO_BAUD (local SiK serial speed in baud) [$baud]: " answer || answer=
+    baud=${answer:-$baud}
+    [[ $baud =~ ^[1-9][0-9]{2,6}$ ]] || fail "Enter a positive baud rate such as 57600"
+    sed -i '/^RADIO_BAUD=/d' "$envfile"
+    echo "RADIO_BAUD=$baud" >> "$envfile"
+  fi
+  # Resolve hardware before consuming a one-time enrollment token.
+  python3 - "$app" "$envfile" <<'HARDWARE'
+import grp, os, re, sys
+from pathlib import Path
+
+app, filename = sys.argv[1:]
+env = Path(filename)
+settings = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line)
+updates = {}
+
+def discover(kind, directory, pattern):
+    key = kind + "_DEVICE"
+    if key in settings:
+        path = Path(settings[key].strip("'\""))
+    elif key in os.environ:
+        path = Path(os.environ[key])
+        updates[key] = path
+    else:
+        matches = [p for p in Path(directory).glob("*")
+                   if re.fullmatch(pattern, p.name) and p.is_char_device()]
+        if len(matches) != 1:
+            raise SystemExit(f"Expected one {kind} device in {directory}, found {len(matches)}. "
+                             f"Connect one matching adapter or export {key} before installation.")
+        path = matches[0]
+        updates[key] = path
+    if not re.fullmatch(r"/[A-Za-z0-9_.:/+-]+", str(path)):
+        raise SystemExit(f"Unsupported device name: {path}")
+    if not path.is_char_device():
+        raise SystemExit(f"Missing {kind} device: {path}")
+    updates[kind + "_GID"] = path.stat().st_gid
+
+if app == "ground":
+    discover("RADIO", "/dev/serial/by-id", r"^usb-FTDI_FT231X_USB_UART_[A-Za-z0-9]+-if00-port0$")
+    discover("VIDEO", "/dev/v4l/by-id", r"^usb-MACROSILICON_.*-video-index0$")
+else:
+    camera = next((p for p in sorted(Path("/dev/v4l/by-id").glob("*"))
+                   if re.fullmatch(r"usb-GroupGets_PureThermal_.*-video-index0", p.name)
+                   and p.is_char_device()), None)
+    if camera:
+        updates["VIDEO_GID"] = camera.stat().st_gid
+    elif "VIDEO_GID" not in settings:
+        try:
+            updates["VIDEO_GID"] = grp.getgrnam("video").gr_gid
+        except KeyError:
+            print("No camera or video group found, using Compose default GID 44.", file=sys.stderr)
+
+with env.open("a") as output:
+    for key, value in updates.items():
+        if key not in settings:
+            print(f"{key}={value}", file=output)
+HARDWARE
   echo "MANAGER_HOST=$host" >> "$envfile"
   if [[ $app == ground ]]; then
     printf 'WHIP_URL=pending\nMEDIA_PUBLISH_PASSWORD=pending\n' >> "$envfile"
@@ -164,10 +225,6 @@ if [[ $app == ground ]]; then
 fi
 mv -T "$envfile" .env
 rmdir "$backup" 2>/dev/null || echo "Previous credentials saved in $backup"
-if [[ $app == ground ]] && ! $existing; then
-  echo "Set VIDEO_DEVICE, VIDEO_GID, RADIO_DEVICE, RADIO_GID and RADIO_BAUD in .env before starting ground."
-  exit 0
-fi
 docker compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml up -d --wait --wait-timeout 90
 echo "Installed $app $version in $PWD"
 if [[ $app == manager ]]; then

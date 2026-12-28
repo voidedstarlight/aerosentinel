@@ -23,6 +23,7 @@ import {
   deviceId,
   nodeSchema,
   identifier,
+  streamFps,
 } from "./store";
 
 const roles = z.enum(["administrator", "maintenance", "reviewer"]);
@@ -327,6 +328,29 @@ async function start() {
     batteryAt: number;
   };
   let feed: Feed | undefined;
+  const requests = new Map<string, { fps: number; expires: number }>();
+  let currentRate = 0;
+  function updateRate() {
+    let rate = 0;
+    for (const [viewer, request] of requests) {
+      if (request.expires <= Date.now()) requests.delete(viewer);
+      else rate = Math.max(rate, request.fps);
+    }
+    if (feed && currentRate !== rate) {
+      feed.socket.send(JSON.stringify({ fps: rate }));
+      currentRate = rate;
+    }
+  }
+  const expiry = setInterval(updateRate, 1000);
+  expiry.unref();
+  app.addHook("onClose", async () => clearInterval(expiry));
+  app.post("/api/drone/stream", async (req, res) => {
+    const { viewer, fps } = z.strictObject({ viewer: identifier, fps: streamFps }).parse(req.body);
+    if (!feed) return res.code(503).send({ error: "Ground station offline" });
+    requests.set(viewer, { fps, expires: Date.now() + 30000 });
+    updateRate();
+    return { path: groundPath, fps: currentRate };
+  });
   app.get("/api/drone/battery", async () => ({
     battery: feed && Date.now() - feed.batteryAt < 3500 ? feed.battery : null,
   }));
@@ -477,6 +501,8 @@ async function start() {
         updatedAt: new Date().toISOString(),
       };
       feed = entry;
+      currentRate = 0;
+      updateRate();
       let timeout: ReturnType<typeof setTimeout>;
       const arm = () => {
         clearTimeout(timeout);

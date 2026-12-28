@@ -66,6 +66,22 @@ async function test() {
     assert.equal(connections[other], 409);
     const active = connections[winner];
     assert.equal(await connect(credentials[winner]), 409);
+    const viewer = randomUUID();
+    await post("drone/stream", { viewer, fps: 30 }, 400);
+    for (const fps of [0.2, 8, 2]) {
+      const control = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(Error("Missing FPV rate")), 3000);
+        active.once("message", (data) => {
+          clearTimeout(timeout);
+          resolve(JSON.parse(data));
+        });
+      });
+      const lease = await post("drone/stream", { viewer, fps });
+      assert.equal(lease.fps, fps);
+      assert.deepEqual(await control, { fps });
+    }
+    const slower = await post("drone/stream", { viewer: randomUUID(), fps: 0.2 });
+    assert.equal(slower.fps, 2);
     const closed = new Promise((resolve) => active.once("close", resolve));
     active.close();
     await closed;
