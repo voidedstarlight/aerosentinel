@@ -23,7 +23,7 @@ from missions import Flights, LandedState, plan
 from unittest.mock import AsyncMock, patch
 
 
-def test_flight(directory):
+def test_flight(directory, verify_only=False):
     os.environ["LOITER_DIR"] = str(directory)
     directory.joinpath("ready").touch()
     aircraft = mav.MAVLink(None, srcSystem=1, srcComponent=1)
@@ -39,7 +39,7 @@ def test_flight(directory):
     assert (
         distance_m(*target, 51.000025, -1.0) < 3 < distance_m(*target, 51.00003, -1.0)
     )
-    packet = tunnel(ASSIGN.pack(b"ASA1", key.bytes, items[1].x, items[1].y)).pack(
+    packet = tunnel(ASSIGN.pack(b"AST1" if verify_only else b"ASA1", key.bytes, items[1].x, items[1].y)).pack(
         ground
     )
     monitor.receive(packet, 10)
@@ -65,7 +65,12 @@ def test_flight(directory):
             10,
         )
     monitor.receive(packet, 10)
-    assert b"ASR1" + key.bytes in uart.getvalue()
+    if verify_only:
+        assert b"ASC1" + key.bytes in uart.getvalue()
+        assert b"ASR1" not in uart.getvalue()
+        assert not (directory / "active.json").exists()
+    else:
+        assert b"ASR1" + key.bytes in uart.getvalue()
     trigger = directory / (str(key) + ".start")
 
     def tick(landed, lat):
@@ -87,6 +92,9 @@ def test_flight(directory):
     tick(2, 510000300)
     assert not trigger.exists()
     tick(2, 510000250)
+    if verify_only:
+        assert not trigger.exists()
+        return
     assert trigger.exists()
     trigger.unlink()
     monitor = Monitor(uart, 1)
@@ -132,7 +140,9 @@ async def check_dynamic_plan():
         radio.record("ready", key.bytes)
         heartbeat(radio, True)
         mission.download_mission.return_value = plan(origin, target)
+        flights.status = {"mission_id": str(key)}
         await flights.prepare(job)
+        assert flights.status["readback"] == "both"
         items = mission.upload_mission.await_args.args[0]
         assert [(i.x, i.y) for i in items] == [
             (round(lat * 1e7), round(lon * 1e7))
@@ -144,6 +154,39 @@ async def check_dynamic_plan():
         await flights.run(job)
     assert flights.status["state"] == "failed"
     assert mission.upload_mission.await_count == 2
+
+    heartbeat(radio, True)
+    flights.vehicle.action = SimpleNamespace(arm=AsyncMock())
+    mission.start_mission = AsyncMock()
+    mission.download_mission.return_value[1].x += 1
+    with patch("missions.logging.exception"):
+        await flights.run(job, verify_only=True)
+    assert flights.status == {"state": "failed"}
+    mission.download_mission.return_value = plan(origin, target)
+
+    # A normal ready response cannot satisfy a readback-only request.
+    def no_response(packet):
+        assert bytes(packet.payload[:4]) == b"AST1"
+        raise TimeoutError
+
+    radio.send = no_response
+    with patch("missions.logging.exception"):
+        await flights.run(job, verify_only=True)
+    assert flights.status == {"state": "failed", "readback": "px4"}
+
+    pi = mav.MAVLink(None, srcSystem=radio.system, srcComponent=COMPONENT)
+    def respond(packet):
+        reply = tunnel(b"ASC1" + bytes(packet.payload[4:20]))
+        radio.datagram_received(reply.pack(pi), ("127.0.0.1", 14551))
+
+    radio.send = respond
+    flights.status = None
+    flights.request(job, verify_only=True)
+    await flights.task
+    assert flights.status["state"] == "verified"
+    assert flights.status["readback"] == "both"
+    flights.vehicle.action.arm.assert_not_awaited()
+    mission.start_mission.assert_not_awaited()
 
 
 async def check_launch():
@@ -208,6 +251,7 @@ def check_upload(directory):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
+        test_flight(Path(tmp), verify_only=True)
         test_flight(Path(tmp))
         check_upload(Path(tmp))
     asyncio.run(check_dynamic_plan())

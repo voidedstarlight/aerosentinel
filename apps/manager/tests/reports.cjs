@@ -125,9 +125,39 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   });
   await pg.exec(`INSERT INTO nodes(device_id,zone_id,ip,latitude,longitude) VALUES('cam','west','127.0.0.2',51,-1);
     INSERT INTO observations SELECT id,version,'cam',event_id,observation FROM incidents;`);
-  let assignment;
-  load("incidents").incidentRoutes(app,()=>({station:"test",socket:{send(data){assignment=JSON.parse(data).mission}}}));
+  let assignment, check;
+  const station = {
+    station: "test",
+    verifyMission: false,
+    socket: { send(data) {
+      const command = JSON.parse(data);
+      assignment = command.mission;
+      check = command.verifyMission;
+    } },
+  };
+  load("incidents").incidentRoutes(app, () => station);
   const url = "/api/incidents/1";
+  const verify = () => app.inject({ method: "POST", url: url + "/mission-check" });
+  assert.equal((await verify()).statusCode, 503);
+  station.verifyMission = true;
+  assert.equal((await verify()).statusCode, 200);
+  assert.equal(assignment, undefined);
+  assert.deepEqual(check.target, { latitude: 51, longitude: -1 });
+  assert.equal((await verify()).statusCode, 409);
+  const { updateFlight, missionOverview } = load("missions");
+  const progress = { mission_id: check.mission_id, state: "preparing" };
+  await updateFlight("test", progress);
+  await updateFlight("test", { ...progress, readback: "px4" });
+  assert.equal((await missionOverview()).mission.readback, "px4");
+  await updateFlight("test", { ...progress, state: "verified", readback: "both" });
+  const overview = await missionOverview();
+  assert.equal(overview.mission, null);
+  assert.equal(overview.recent[0].state, "verified");
+  assert.equal(overview.recent[0].verify_only, true);
+  assert.equal(overview.recent[0].readback, "both");
+  assert.equal((await verify()).statusCode, 200);
+  await pg.query("UPDATE missions SET requested_at=now()-interval '2 minutes' WHERE mission_id=$1", [check.mission_id]);
+  assert.equal((await missionOverview()).mission, null);
   assert.equal(
     (await app.inject({ method: "POST", url: url + "/mission-request" }))
       .statusCode,

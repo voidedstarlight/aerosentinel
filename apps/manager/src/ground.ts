@@ -71,7 +71,7 @@ export function groundAccess(
       .parse(req.body);
     const { rowCount } = await db.query(
       `UPDATE missions m SET upload_hash=$3,recorder_generation=c.generation
-       FROM companion_access c WHERE m.mission_id=$1 AND c.password_hash=$2 AND m.state<>'failed'`,
+       FROM companion_access c WHERE m.mission_id=$1 AND c.password_hash=$2 AND NOT m.verify_only AND m.state<>'failed'`,
       [mission, hash(password), upload_hash],
     );
     if (!rowCount) return res.code(403).send();

@@ -84,7 +84,30 @@ function ChangeNotice({ go }: { go: (url: string) => void }) {
   );
 }
 
-type Flight = {incident_id:number; sensor_id:string; state:string; requested_at:string};
+type Flight = {
+  incident_id: number;
+  sensor_id: string;
+  state: string;
+  requested_at: string;
+  latitude: number;
+  longitude: number;
+  verify_only: boolean;
+  readback: "px4" | "both" | null;
+};
+
+function FlightStatus({ flight }: { flight: Flight }) {
+  const readback = flight.readback === "both" ? "PX4 and companion verified"
+    : flight.readback === "px4" ? "PX4 verified · Companion unconfirmed"
+    : flight.state === "failed" ? "PX4 readback unconfirmed" : "";
+  return (
+    <span>
+      {flight.verify_only && "Assignment check · "}{flight.state}
+      {readback && " · " + readback}
+      <br />
+      {flight.latitude}, {flight.longitude} · Requested {new Date(flight.requested_at).toLocaleString()}
+    </span>
+  );
+}
 type Telemetry = {
   mission: Flight | null;
   recent: Flight[];
@@ -468,23 +491,25 @@ function Website({ user }: { user: Account }) {
       return (
         <div className={mission ? "columns mission" : "columns"}>
           <div>
-            <h1>Drone {mission ? "on Mission" : !telemetry?.ground.online ? "status unavailable" : "on Standby"}</h1>
+            <h1>Drone {mission?.verify_only ? "assignment check" : mission ? "on Mission" : !telemetry?.ground.online ? "status unavailable" : "on Standby"}</h1>
             <ServiceStatus name="Companion computer" service={telemetry && telemetry.companion} />
             <ServiceStatus name="Ground station" service={telemetry && telemetry.ground} />
             <GroundStations user={user} />
             {mission ? (
               <>
-                <h2>Current mission</h2>
+                <h2>{mission.verify_only ? "Verifying assignment" : "Current mission"}</h2>
                 <button
                   className="case plain"
                   onClick={() => go("/incidents?id=" + mission.incident_id)}
                 >
                   #{mission.incident_id} {mission.sensor_id}
-                  <span>{mission.state} · Requested {new Date(mission.requested_at).toLocaleString()}</span>
+                  <FlightStatus flight={mission} />
                 </button>
                 {mission.state === "unconfirmed" && <p role="alert">Launch unconfirmed. Check aircraft and arming state in QGroundControl.</p>}
                 <FpvCamera />
-                <p>Monitor PX4 and use the ground station for manual override.</p>
+                {mission.verify_only
+                  ? <p>Keep PX4 disarmed until both readbacks finish.</p>
+                  : <p>Monitor PX4 and use the ground station for manual override.</p>}
               </>
             ) : (
               <>
@@ -492,7 +517,7 @@ function Website({ user }: { user: Account }) {
                 <Missions rows={(telemetry?.recent ?? []).map((row) => (
                   <IncidentLink className="case" key={row.requested_at} id={row.incident_id} go={go}>
                     #{row.incident_id} {row.sensor_id}
-                    <span>{row.state} · Requested {new Date(row.requested_at).toLocaleString()}</span>
+                    <FlightStatus flight={row} />
                   </IncidentLink>
                 ))} />
               </>
@@ -512,7 +537,7 @@ function Website({ user }: { user: Account }) {
             <h2>Battery</h2>
             <DroneBattery reading={telemetry?.battery ?? null} />
             {mission ? (
-              <h2>Loiter preview paused during mission. Recording starts automatically.</h2>
+              <h2>{mission.verify_only ? "Loiter preview paused during assignment check." : "Loiter preview paused during mission. Recording starts automatically."}</h2>
             ) : (
               <>
                 <FpvCamera />

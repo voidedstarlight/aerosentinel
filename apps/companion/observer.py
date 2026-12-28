@@ -33,7 +33,7 @@ class Observer:
             and msg.payload_length == ASSIGN.size
         ):
             tag, key, x, y = ASSIGN.unpack(bytes(msg.payload[: ASSIGN.size]))
-            if tag != b"ASA1":
+            if tag not in (b"ASA1", b"AST1"):
                 return
             name = str(UUID(bytes=key))
             if self.job and self.job["airborne"]:
@@ -41,12 +41,21 @@ class Observer:
             if (self.root / (name + ".landed")).exists():
                 return
             if not self.job or self.job["id"] != name:
-                self.job = dict(id=name, expected=[x, y], airborne=False)
+                self.job = dict(id=name, expected=[x, y], airborne=False, verify_only=tag == b"AST1")
                 self.items = []
                 self.last = -10
-                self.save()
+                if self.job["verify_only"]:
+                    # A check replaces the installed plan but never schedules capture.
+                    self.path.unlink(missing_ok=True)
+                else:
+                    self.save()
+            elif self.job.get("verify_only", False) != (tag == b"AST1") or self.job["expected"] != [x, y]:
+                return
             self.assigned = now
             if self.job.get("target"):
+                if self.job.get("verify_only"):
+                    self.link.send(tunnel(READY.pack(b"ASC1", key)))
+                    return
                 ready = self.root / "ready"
                 if ready.exists() and time.time() - ready.stat().st_mtime < 3:
                     self.link.send(tunnel(READY.pack(b"ASR1", key)))
@@ -80,12 +89,15 @@ class Observer:
             if (
                 [i.command for i in (start, hold, home, land)] == [22, 16, 16, 21]
                 and hold.param1 == 65
-                and hold.frame in (3, 6)
-                and hold.z == 15
+                and all(i.frame in (3, 6) and i.autocontinue for i in (start, hold, home, land))
+                and [i.z for i in (start, hold, home, land)] == [15, 15, 15, 0]
+                and (start.x, start.y) == (home.x, home.y) == (land.x, land.y)
+                and hold.param2 == home.param2 == 2
                 and [hold.x, hold.y] == self.job["expected"]
             ):
                 self.job["target"] = [hold.x / 1e7, hold.y / 1e7]
-                self.save()
+                if not self.job.get("verify_only"):
+                    self.save()
 
     def tick(self, samples, now):
         if self.items is not None and now - self.assigned < 3 and now - self.last > 0.7:
@@ -95,7 +107,7 @@ class Observer:
             else:
                 self.link.mission_request_list_send(self.system, 1)
         job = self.job
-        if not job or "target" not in job:
+        if not job or job.get("verify_only") or "target" not in job:
             return
 
         def fresh(kind, age=2):

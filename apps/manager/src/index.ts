@@ -351,6 +351,7 @@ async function start() {
     groundVersion: string | null;
     companion: z.infer<typeof companionSchema> | null;
     missions?: boolean;
+    verifyMission?: boolean;
     telemetryAt: number;
   };
   const droneMetrics = new DroneMetrics();
@@ -581,6 +582,7 @@ async function start() {
             battery: batterySchema.nullish(),
             position: positionSchema.nullish(),
             missions: z.boolean().optional(),
+            verifyMission: z.boolean().optional(),
             flight: flightStatus.optional(),
             groundVersion: serviceVersion.optional(),
             companion: companionSchema.optional(),
@@ -596,6 +598,7 @@ async function start() {
         entry.companion = report.data.companion ?? null;
         entry.telemetryAt = received;
         entry.missions = report.data.missions;
+        entry.verifyMission = report.data.verifyMission;
         if (report.data.flight) updateFlight(station,report.data.flight).catch(e=>app.log.error(e));
         droneMetrics.record(report.data.groundMetrics, report.data.companionMetrics, received);
         if (entry.status === report.data.status) return;

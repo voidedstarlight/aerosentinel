@@ -76,6 +76,8 @@ class Companion(asyncio.DatagramProtocol):
                     data = bytes(msg.payload[:msg.payload_length])
                     if data.startswith(b"ASR1") and len(data) == 20:
                         self.record("ready", data[4:])
+                    elif data.startswith(b"ASC1") and len(data) == 20:
+                        self.record("checked", data[4:])
                 sample = decode_metrics(msg, self.system)
                 if sample is not None:
                     if sample["sent_at_ms"] != self.fresh("metrics_stamp", 30):

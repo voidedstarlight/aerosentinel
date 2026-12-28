@@ -114,6 +114,26 @@ edit the plan in QGroundControl during dispatch or execution.
    and EXTENDED_SYS_STATE. Verify that PX4 accepts the requested waypoint
    radius and that the aircraft reliably enters the 3 m trigger radius.
 
+### Verify assignment in HITL
+
+With PX4 disarmed and the simulated home and GPS ready, open an active
+sensor incident and select **Request drone mission → Verify assignment**.
+This replaces the PX4 mission. The ground station downloads all four items,
+then sends an AST1 check with the assignment ID and observation coordinates.
+The Pi requests the mission over TELEM2 and replies with ASC1 for the same
+ID after validating it. A check never arms PX4 or enables recording.
+
+On **Drone**, look for **PX4 and companion verified** in Recent missions.
+If only PX4 verified, inspect the Pi monitor and both directions of TUNNEL
+forwarding. If PX4 is unconfirmed, check the HITL heartbeat, health and
+MissionRaw upload/download. Allow 50 seconds for preparation. After the
+check finishes, download the plan in QGroundControl and compare the target
+against the displayed coordinates. Repeat after changing the test sensor
+location to confirm a fresh assignment.
+
+**Confirm and launch** creates a new assignment and repeats both readbacks.
+It also requires recorder readiness and authorizes automatic takeoff.
+
 The manager sends the assignment over its existing authenticated ground
 WebSocket. The ground station uses the router's additional local UDP port
 14553. The Pi stores trigger, capture and landing markers on the loiter

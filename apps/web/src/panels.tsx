@@ -89,6 +89,7 @@ function measurement(key: string, value: unknown) {
 }
 const labels: Record<string, string> = {
   "observation.merged": "Observation merged",
+  "mission.check": "Mission readback requested",
   "mission.requested": "Drone mission requested",
   "incident.raised": "Incident triggered",
   "recording.processing": "Recording uploaded",
@@ -141,7 +142,7 @@ export function Details({
     try {
       await api(path + endpoint, body, endpoint ? "POST" : "PATCH");
       refresh((n) => n + 1);
-      if (endpoint === "/mission-request") go("/drone");
+      if (endpoint === "/mission-request" || endpoint === "/mission-check") go("/drone");
       else if (endpoint === "/comments") write("");
       else if ("status" in body) change("");
     } catch (e) {
@@ -224,17 +225,23 @@ export function Details({
         <dialog ref={mission} aria-labelledby="mission-title">
           <h3 id="mission-title">Request drone mission for #{c.id}?</h3>
           <p>
-            Authorize automatic takeoff, flight to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing. Confirm the route is clear and supervision is in place.
+            Both actions replace the PX4 mission with a route to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing.
+          </p>
+          <p>
+            Verify assignment checks the flight controller and companion readbacks while disarmed. Confirm and launch authorizes automatic takeoff in HITL.
           </p>
           <form method="dialog" className="inline">
             <button className="light" autoFocus>
               Cancel
             </button>
+            <button className="light" disabled={busy} onClick={() => void save({}, "/mission-check")}>
+              Verify assignment
+            </button>
             <button
               disabled={busy}
               onClick={() => void save({}, "/mission-request")}
             >
-              Confirm request
+              Confirm and launch
             </button>
           </form>
         </dialog>

@@ -228,4 +228,6 @@ CREATE TABLE IF NOT EXISTS companion_access (
   password_hash text, generation uuid
 );
 ALTER TABLE missions ADD COLUMN IF NOT EXISTS upload_hash text,
-  ADD COLUMN IF NOT EXISTS recorder_generation uuid;
+  ADD COLUMN IF NOT EXISTS recorder_generation uuid,
+  ADD COLUMN IF NOT EXISTS verify_only boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS readback text;

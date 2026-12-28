@@ -42,7 +42,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
 
   async function missionActive() {
     const { rowCount } = await db.query(
-      "SELECT 1 FROM missions WHERE state NOT IN ('failed','landed') LIMIT 1",
+      "SELECT 1 FROM missions WHERE state NOT IN ('failed','landed','verified') LIMIT 1",
     );
     if (rowCount) loiterViewers.clear();
     return !!rowCount;

@@ -45,6 +45,10 @@ async def session(socket, companion):
         try:
             async for message in socket:
                 command = json.loads(message)
+                if "verifyMission" in command:
+                    if companion and getattr(companion, "flights", None):
+                        companion.flights.request(command["verifyMission"], verify_only=True)
+                    continue
                 if "mission" in command:
                     if companion and getattr(companion, "flights", None):
                         companion.flights.request(command["mission"])
@@ -77,6 +81,7 @@ async def session(socket, companion):
             if companion:
                 if flights := getattr(companion, "flights", None):
                     payload["missions"] = True
+                    payload["verifyMission"] = True
                     if flights.status:
                         payload["flight"] = flights.status
                 payload["battery"] = companion.latest

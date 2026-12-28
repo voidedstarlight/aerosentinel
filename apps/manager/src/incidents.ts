@@ -11,7 +11,7 @@ const params = z.object({ id: incidentId });
 export function incidentRoutes(
   app: FastifyInstance,
   station?: () =>
-    { station: string; socket: { send(data: string): void } } | undefined,
+    { station: string; verifyMission?: boolean; socket: { send(data: string): void } } | undefined,
 ) {
   app.get("/api/incidents/:id", async (req, res) => {
     const { id } = params.parse(req.params);
@@ -63,30 +63,34 @@ export function incidentRoutes(
       .send(rows[0].pdf);
   });
 
-  app.post("/api/incidents/:id/mission-request", async (req, res) => {
-    const { id } = params.parse(req.params);
-    if (req.user.role === "reviewer")
-      return res.code(403).send({ error: "Operator access required" });
-    const incident = await db.query(
-      "SELECT id FROM incidents WHERE id=$1 AND status<>'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'",
-      [id],
-    );
-    if (!incident.rowCount)
-      return res.code(404).send({ error: "Open incident not found" });
-    const link = station?.();
-    if (!link)
-      return res.code(503).send({ error: "Mission service unavailable" });
-    const mission = await requestFlight(id, req.user.username, link.station);
-    if (!mission)
-      return res
-        .code(409)
-        .send({
-          error: "Mission already active or latest sensor location unavailable",
-        });
-    link.socket.send(JSON.stringify({ mission }));
-    broadcast("incidents", "Drone mission requested for #" + id, id);
-    return { ok: true };
-  });
+  for (const action of ["mission-request", "mission-check"]) {
+    app.post("/api/incidents/:id/" + action, async (req, res) => {
+      const verifyOnly = action === "mission-check";
+      const { id } = params.parse(req.params);
+      if (req.user.role === "reviewer")
+        return res.code(403).send({ error: "Operator access required" });
+      const incident = await db.query(
+        "SELECT id FROM incidents WHERE id=$1 AND status<>'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'",
+        [id],
+      );
+      if (!incident.rowCount)
+        return res.code(404).send({ error: "Open incident not found" });
+      const link = station?.();
+      if (!link || (verifyOnly && !link.verifyMission))
+        return res.code(503).send({ error: "Mission service unavailable" });
+      const mission = await requestFlight(id, req.user.username, link.station, verifyOnly);
+      if (!mission)
+        return res
+          .code(409)
+          .send({
+            error: "Mission already active or latest sensor location unavailable",
+          });
+      link.socket.send(JSON.stringify(verifyOnly ? { verifyMission: mission } : { mission }));
+      const label = verifyOnly ? "Mission check requested" : "Drone mission requested";
+      broadcast("incidents", label + " for #" + id, id);
+      return { ok: true };
+    });
+  }
 
   app.post("/api/incidents/:id/comments", async (req, res) => {
     const { id } = params.parse(req.params);

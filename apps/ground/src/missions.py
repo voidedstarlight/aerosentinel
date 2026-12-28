@@ -53,19 +53,22 @@ class Flights:
         self.task = self.status = None
         self.connected = False
 
-    def request(self, job):
+    def request(self, job, *, verify_only=False):
         if self.task and not self.task.done():
             return
         if self.status and self.status["mission_id"] == job["mission_id"]:
             return
         self.status = dict(mission_id=job["mission_id"], state="preparing")
-        self.task = asyncio.create_task(self.run(job))
+        self.task = asyncio.create_task(self.run(job, verify_only=verify_only))
 
     def require_hitl(self):
         if not self.radio.fresh("hitl"):
             raise RuntimeError("Missing fresh PX4 HITL heartbeat")
 
-    async def prepare(self, job):
+    async def prepare(self, job, *, verify_only=False):
+        requested = datetime.fromisoformat(job["requested_at"]).timestamp()
+        if not -5 <= time.time() - requested <= 60:
+            raise ValueError("Stale assignment")
         target = (job["target"]["latitude"], job["target"]["longitude"])
         drone = self.vehicle
         if not self.connected:
@@ -76,13 +79,13 @@ class Flights:
             if (
                 health.is_global_position_ok
                 and health.is_home_position_ok
-                and health.is_armable
+                and (verify_only or health.is_armable)
             ):
                 break
         if not (
             health.is_global_position_ok
             and health.is_home_position_ok
-            and health.is_armable
+            and (verify_only or health.is_armable)
             and not await first(telemetry.armed())
             and not await first(telemetry.in_air())
         ):
@@ -101,16 +104,17 @@ class Flights:
                 raise ValueError("Mission verification failed")
             if installed.frame not in (3, 6):
                 raise ValueError("Unexpected altitude reference")
+            if expected.command == mav.MAV_CMD_NAV_WAYPOINT and installed.param2 != expected.param2:
+                raise ValueError("Unexpected waypoint acceptance radius")
+        self.status["readback"] = "px4"
         key = UUID(job["mission_id"]).bytes
-        request = tunnel(ASSIGN.pack(b"ASA1", key, items[1].x, items[1].y))
-        while self.radio.fresh("ready", 2) != key:
+        tag = b"AST1" if verify_only else b"ASA1"
+        request = tunnel(ASSIGN.pack(tag, key, items[1].x, items[1].y))
+        while self.radio.fresh("checked" if verify_only else "ready", 2) != key:
             self.radio.send(request)
             await asyncio.sleep(0.4)
-        if (
-            not -5
-            <= time.time() - datetime.fromisoformat(job["requested_at"]).timestamp()
-            <= 60
-        ):
+        self.status["readback"] = "both"
+        if not -5 <= time.time() - requested <= 60:
             raise ValueError("Stale assignment")
         current = await first(telemetry.position())
         if not distance_m(*origin, current.latitude_deg, current.longitude_deg) <= 2:
@@ -120,13 +124,17 @@ class Flights:
         if await first(telemetry.armed()):
             raise RuntimeError("Aircraft already armed")
 
-    async def run(self, job):
+    async def run(self, job, *, verify_only=False):
         try:
-            await asyncio.wait_for(self.prepare(job), 50)
+            await asyncio.wait_for(self.prepare(job, verify_only=verify_only), 50)
             self.require_hitl()
         except Exception:
             logging.exception("Flight preparation failed")
             self.status["state"] = "failed"
+            return
+
+        if verify_only:
+            self.status["state"] = "verified"
             return
 
         # A command timeout can mean a lost ACK. Never retry launch or report
