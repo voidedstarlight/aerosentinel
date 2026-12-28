@@ -154,7 +154,6 @@ nav {
   display: flex;
   align-items: center;
   border-radius: 0.85rem;
-  gap: 1.05rem;
   font-size: 1.16rem;
   font-weight: 500;
 }
@@ -170,12 +169,44 @@ nav svg {
 }
 nav.expanded {
   background: var(--light);
+  flex-direction: column;
+  align-items: stretch;
   padding: 0 0.6rem;
-  gap: 1rem;
+  max-width: calc(100vw - 1.6rem);
+}
+.nav-heading,
+.nav-links,
+.manager-status {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.nav-heading {
+  gap: 0.6rem;
+}
+.manager-status {
+  gap: 0.5rem;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.manager-status strong {
+  font-size: 1.15em;
+}
+.manager-status span:first-of-type {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-links {
+  gap: clamp(0.55rem, 2vw, 1rem);
+  justify-content: space-between;
+  border-top: 1px solid #041e2f26;
+  overflow-x: auto;
 }
 nav.expanded button.plain {
   font-size: 1.12rem;
   width: 1.6rem;
+  flex-shrink: 0;
 }
 nav a {
   color: inherit;
@@ -511,10 +542,7 @@ dialog .plain {
     background: var(--light);
   }
   nav.expanded {
-    flex-wrap: wrap;
-    max-width: 92vw;
-    gap: 0.7rem;
-    font-size: 1rem;
+    font-size: clamp(0.8rem, 3.65vw, 1rem);
   }
   header {
     flex-wrap: wrap;

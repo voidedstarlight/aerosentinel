@@ -129,7 +129,9 @@ class Node:
         psutil.cpu_percent()  # Prime the interval counter.
         while True:
             await asyncio.sleep(5)
-            await client.publish(self.topic + "/metrics", json.dumps(self.metrics()), qos=0)
+            sample = self.metrics()
+            sample["sent_at_ms"] = time.time_ns() // 1_000_000
+            await client.publish(self.topic + "/metrics", json.dumps(sample), qos=0)
 
     def acknowledge(self, payload):
         try:

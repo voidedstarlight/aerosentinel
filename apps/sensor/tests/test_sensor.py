@@ -159,6 +159,20 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(source.stream_fps, 0.2)
         self.assertEqual(self.node.health()["pending"], 1)
 
+    async def test_metrics_timestamp_at_publication(self):
+        client = AsyncMock()
+        client.publish.side_effect = asyncio.CancelledError()
+        with (patch("sensor.asyncio.sleep", new=AsyncMock()),
+              patch("sensor.time.time_ns", return_value=1700000000123456789),
+              self.assertRaises(asyncio.CancelledError)):
+            await self.node.publish_metrics(client)
+        topic, payload = client.publish.await_args.args
+        self.assertEqual(topic, self.node.topic + "/metrics")
+        sample = json.loads(payload)
+        self.assertEqual(sample["sent_at_ms"], 1700000000123)
+        schema = Path(__file__).resolve().parents[3] / "packages/contracts/mqtt/metrics.v1.schema.json"
+        validate(sample, json.loads(schema.read_text()))
+
     def test_discovery(self):
         root = self.config.database.parent
         for name in ("usb-Other-video-index0", "usb-GroupGets_PureThermal_x-video-index1"):

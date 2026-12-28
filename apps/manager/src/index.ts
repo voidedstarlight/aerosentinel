@@ -165,6 +165,10 @@ async function start() {
     return {};
   });
   app.get("/api/session", (req) => req.user);
+  app.get("/api/manager/ping", async (_, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { version: process.env.MANAGER_VERSION || "local" };
+  });
   app.get("/api/campus-context", async () => {
     return (await db.query("SELECT context FROM campus_settings")).rows[0];
   });

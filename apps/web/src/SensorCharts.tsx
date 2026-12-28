@@ -5,6 +5,7 @@ import { api } from "./accounts";
 type Sample = {
   received: number;
   cpu_percent: number;
+  one_way_ms?: number | null;
   memory_used_bytes: number;
   load_average: number[];
 };
@@ -13,6 +14,9 @@ type Series = { label: string; color: string; value: (s: Sample) => number };
 
 const cpu: Series[] = [
   { label: "CPU (%)", color: "#f1a478", value: s => s.cpu_percent },
+];
+const latency: Series[] = [
+  { label: "Sensor → manager (ms)", color: "#168253", value: s => s.one_way_ms ?? NaN },
 ];
 const memory: Series[] = [
   { label: "Used (GiB)", color: "#8de6aa", value: s => s.memory_used_bytes / 2 ** 30 },
@@ -79,7 +83,7 @@ function Graph({ title, series, history }: {
             beginAtZero: true,
             ticks: {
               maxTicksLimit: 5, font: { size: 10 },
-              callback: value => value + (series === cpu ? "%" : series === memory ? " GiB" : ""),
+              callback: value => value + (series === cpu ? "%" : series === memory ? " GiB" : series === latency ? " ms" : ""),
             },
           },
         },
@@ -136,6 +140,9 @@ export default function SensorCharts({ device }: { device: string }) {
       <Graph title="CPU Usage" history={history} series={cpu} />
       <Graph title="Memory Usage" history={history} series={memory} />
       <Graph title="Load Average" history={history} series={load} />
+      {history.samples.some(s => s.one_way_ms != null) && (
+        <Graph title="Sensor → Manager Latency" history={history} series={latency} />
+      )}
     </>
   );
 }

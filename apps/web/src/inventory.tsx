@@ -354,6 +354,8 @@ export type SensorRecord = Pick<NodeInfo, "sources"> & {
   } | null;
   metrics: {
     host_uptime_seconds: number;
+    one_way_ms?: number | null;
+    clock_skew?: boolean;
     load_average: number[];
     memory_used_bytes: number;
     memory_available_bytes: number;

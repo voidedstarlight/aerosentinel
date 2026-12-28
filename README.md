@@ -132,6 +132,17 @@ New sources inherit `recording_type = None`. To opt in, provide a `preview_track
 
 #### Sensor connectivity
 
+Each sensor page shows one-way MQTT latency in milliseconds and two hours
+of history. Every five seconds the sensor timestamps its metrics packet just
+before publishing. The incident manager subtracts that Unix timestamp from
+its MQTT receive time. This measures the transport path, including the broker.
+It excludes detection, incident queuing and manager processing.
+
+Synchronize both hosts to a common clock source such as NTP. Clock differences
+directly bias this measurement. Negative delays trigger a clock-sync warning
+and leave a chart gap. Positive clock offsets can go undetected. Update both
+services to enable the metric.
+
 Sensor containers report health every five seconds. On a normal stop they publish
 an offline report. For an abrupt disconnect, the broker publishes the MQTT last
 will. If neither message arrives, the manager expires the sensor 15 seconds

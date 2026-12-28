@@ -118,6 +118,7 @@ const load = z.number().nonnegative();
 export const metricsSchema = z.object({
   ...run,
   observed_at: z.iso.datetime(),
+  sent_at_ms: z.int().nonnegative().optional(),
   cpu_percent: z.number().min(0).max(100),
   memory_used_bytes: bytes,
   memory_available_bytes: bytes,
@@ -126,7 +127,11 @@ export const metricsSchema = z.object({
   sources: z.array(sourceSchema).max(64),
 });
 
-type Sample = z.infer<typeof metricsSchema> & { received: number };
+type Sample = z.infer<typeof metricsSchema> & {
+  received: number;
+  one_way_ms: number | null;
+  clock_skew: boolean;
+};
 const history = new Map<string, Sample[]>();
 const windowMs = 2 * 60 * 60 * 1000;
 
@@ -148,8 +153,8 @@ export function metricHistory(device: string, after?: number) {
     end,
     reset: cursor < 0,
     samples: samples.slice(cursor + 1).map(
-      ({ received, cpu_percent, memory_used_bytes, load_average }) => ({
-        received, cpu_percent, memory_used_bytes, load_average,
+      ({ received, cpu_percent, memory_used_bytes, load_average, one_way_ms }) => ({
+        received, cpu_percent, memory_used_bytes, load_average, one_way_ms,
       }),
     ),
   };
@@ -195,7 +200,7 @@ export async function initialize() {
   for (const row of rows) expire("health:" + row.device_id, Math.ceil(row.remaining));
 }
 
-export async function ingest(topic: string, payload: Buffer) {
+export async function ingest(topic: string, payload: Buffer, receivedAt = Date.now()) {
   const [, , device, kind] = topic.split("/");
   const body = JSON.parse(payload.toString());
   if (body.device_id !== device) throw Error("Topic mismatch");
@@ -211,7 +216,15 @@ export async function ingest(topic: string, payload: Buffer) {
     return;
   }
   if (kind === "metrics") {
-    const sample = { ...metricsSchema.parse(body), received: Date.now() };
+    const metrics = metricsSchema.parse(body);
+    const delay = metrics.sent_at_ms == null ? null : receivedAt - metrics.sent_at_ms;
+    // A negative transit time indicates clock skew. Preserve the other metrics.
+    const sample: Sample = {
+      ...metrics,
+      received: receivedAt,
+      one_way_ms: delay != null && delay >= 0 ? delay : null,
+      clock_skew: delay != null && delay < 0,
+    };
     const last = recentMetrics(device).at(-1);
     // Keep the stream authorization state current without writing every sample.
     if (
@@ -309,6 +322,7 @@ export function subscribe() {
     ),
   );
   client.on("message", async (topic, payload, packet) => {
+    const receivedAt = Date.now(); // Before JSON parsing, validation and database writes.
     if (
       topic.startsWith("$") ||
       (packet.retain && !topic.endsWith("/info")) ||
@@ -316,7 +330,7 @@ export function subscribe() {
     )
       return;
     try {
-      const ack = await ingest(topic, payload);
+      const ack = await ingest(topic, payload, receivedAt);
       if (ack)
         client.publish(
           "aerosentinel/sensors/" + ack.device_id + "/acks",

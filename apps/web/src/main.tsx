@@ -132,6 +132,43 @@ function DroneBattery({ reading }: { reading: Telemetry["battery"] }) {
   );
 }
 
+function ManagerStatus() {
+  const [version, setVersion] = useState<string>();
+  const [latency, setLatency] = useState<number | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    async function measure() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]);
+      const start = performance.now();
+      try {
+        const result = await api("manager/ping", undefined, "GET", signal);
+        if (controller.signal.aborted) return;
+        setLatency(Math.round(performance.now() - start));
+        setVersion(result.version);
+      } catch {
+        if (controller.signal.aborted) return;
+        setLatency(null);
+      }
+      timer = window.setTimeout(measure, 5000);
+    }
+    measure();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div className="manager-status">
+      <strong>AeroSentinel</strong>
+      <span title={version}>{version ?? "—"}</span>
+      <span title="Incident manager round-trip time">
+        ({latency === undefined ? "…" : latency === null ? "Unavailable" : `${latency} ms`})
+      </span>
+    </div>
+  );
+}
+
 function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
@@ -267,6 +304,12 @@ function Website({ user }: { user: Account }) {
               {record ? (
                 <p className="muted">
                   {sensorStatus(record)}  |  {record.zone_id}  |  {record.ip}
+                  <br />
+                  Sensor → manager {record.metrics?.clock_skew
+                    ? "unavailable (check clock sync)"
+                    : record.metrics?.one_way_ms == null
+                      ? "unavailable"
+                      : `${record.metrics.one_way_ms} ms`}
                   {record.metrics && (
                     <>  |  Up {uptime(record.metrics.host_uptime_seconds)}</>
                   )}
@@ -547,16 +590,19 @@ function Website({ user }: { user: Account }) {
     <>
       <ChangeNotice go={go} />
       <nav className={(menu ? "expanded " : "") + (!page ? "onmap" : "")}>
-        <button
-          aria-label="Menu"
-          aria-expanded={menu}
-          className="plain"
-          onClick={() => toggle(!menu)}
-        >
-          {menu ? <X /> : page ? <Menu /> : null}
-        </button>
+        <div className="nav-heading">
+          <button
+            aria-label="Menu"
+            aria-expanded={menu}
+            className="plain"
+            onClick={() => toggle(!menu)}
+          >
+            {menu ? <X /> : page ? <Menu /> : null}
+          </button>
+          {menu && <ManagerStatus />}
+        </div>
         {menu && (
-          <>
+          <div className="nav-links">
             {Object.entries({ "": "Map", ...pages }).map(([key, title]) => (
               <span key={key} className={page === key ? "active" : ""}>
                 {link(title, "/" + key)}
@@ -572,7 +618,7 @@ function Website({ user }: { user: Account }) {
             >
               <LogOut />
             </button>
-          </>
+          </div>
         )}
       </nav>
       <main
