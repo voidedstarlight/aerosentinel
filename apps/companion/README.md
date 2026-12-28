@@ -100,7 +100,7 @@ edit the plan in QGroundControl during dispatch or execution.
    enrollment over HTTPS and writes ground-ca.crt and a private .env file.
    It enables the loiter profile and sets MANAGER_URL and COMPANION_PASSWORD.
    Only the recorder receives these credentials. Export LOITER_DEVICE before
-   installation if the camera differs from /dev/video0. Verify 1280x720 at
+   installation to override Canon Digital Camera discovery in /dev/v4l/by-id. Verify 1280x720 at
    25 fps with FFmpeg. Only the monitor owns the UART.
 3. On the ground station set APPROVED_ROUTES to a single-quoted JSON object
    mapping each sensor ID to an object with origin and target arrays in

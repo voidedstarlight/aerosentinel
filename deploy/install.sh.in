@@ -77,6 +77,8 @@ else
     sed -E '/^(MANAGER_HOST|WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
   fi
   if [[ $app == companion ]]; then
+    # Rediscover cameras saved under the old default on re-enrollment.
+    sed -i '\|^LOITER_DEVICE=/dev/video0$|d' "$envfile"
     sed -i -E '/^(MANAGER_URL|LOITER_TOKEN|COMPANION_PASSWORD)=/d' "$envfile"
   fi
   if [[ $app == ground ]]; then
@@ -98,7 +100,7 @@ env = Path(filename)
 settings = dict(line.split("=", 1) for line in env.read_text().splitlines() if "=" in line)
 updates = {}
 
-def discover(kind, directory, pattern):
+def discover(kind, directory, pattern, gid_key=None):
     key = kind + "_DEVICE"
     if key in settings:
         path = Path(settings[key].strip("'\""))
@@ -117,20 +119,20 @@ def discover(kind, directory, pattern):
         raise SystemExit(f"Unsupported device name: {path}")
     if not path.is_char_device():
         raise SystemExit(f"Missing {kind} device: {path}")
-    updates[kind + "_GID"] = path.stat().st_gid
+    updates[gid_key or kind + "_GID"] = path.stat().st_gid
 
 if app == "ground":
     discover("RADIO", "/dev/serial/by-id", r"^usb-FTDI_FT231X_USB_UART_[A-Za-z0-9]+-if00-port0$")
     discover("VIDEO", "/dev/v4l/by-id", r"^usb-MACROSILICON_.*-video-index0$")
 elif app == "companion":
-    for key, default in (("SERIAL_DEVICE","/dev/ttyAMA0"),("LOITER_DEVICE","/dev/video0")):
-        raw = settings.get(key, os.environ.get(key, default))
-        path = Path(raw.strip("'\""))
-        if not re.fullmatch(r"/[A-Za-z0-9_.:/+-]+", str(path)):
-            raise SystemExit("Invalid device path")
-        updates[key] = path
-        if path.is_char_device():
-            updates["SERIAL_GID" if key=="SERIAL_DEVICE" else "VIDEO_GID"] = path.stat().st_gid
+    path = Path(settings.get("SERIAL_DEVICE", os.environ.get("SERIAL_DEVICE", "/dev/ttyAMA0")).strip("'\""))
+    if not re.fullmatch(r"/[A-Za-z0-9_.:/+-]+", str(path)):
+        raise SystemExit("Invalid device path")
+    updates["SERIAL_DEVICE"] = path
+    if path.is_char_device():
+        updates["SERIAL_GID"] = path.stat().st_gid
+    discover("LOITER", "/dev/v4l/by-id",
+             r"usb-Canon_Inc\._Canon_Digital_Camera_[A-Za-z0-9]+-video-index0", "VIDEO_GID")
     profiles = settings.get("COMPOSE_PROFILES","").strip("'\"").split(",")
     if "loiter" not in profiles:
         updates["COMPOSE_PROFILES"] = ",".join(filter(None, profiles + ["loiter"]))

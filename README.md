@@ -190,7 +190,8 @@ bash install-companion.sh
 On the **Drone** page choose **Register companion** and generate a one-time token.
 Enter the manager hostname or IP and paste the token when prompted. The installer
 verifies and downloads the manager CA, registers the recorder and starts both
-containers. It defaults to /dev/ttyAMA0 at 921600 baud and /dev/video0.
+containers. It defaults to /dev/ttyAMA0 at 921600 baud and saves the Canon Digital Camera
+index 0 path from `/dev/v4l/by-id` in `.env`. Connect one matching camera before installation.
 For an existing installation, update the manager and companion first, then run
 `./install.sh` in the companion directory with a fresh token. See
 [mission setup](apps/companion/README.md#mission-setup) for camera settings and re-registration.

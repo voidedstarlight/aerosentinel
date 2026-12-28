@@ -36,14 +36,17 @@ export real_python=$(command -v python3) fixtures_dev="$tmp/dev"
 mkdir -p "$fixtures_dev"/{serial,v4l}/by-id
 radio="$fixtures_dev/serial/by-id/usb-FTDI_FT231X_USB_UART_DU0E69BX-if00-port0"
 video="$fixtures_dev/v4l/by-id/usb-MACROSILICON_USB3.0_Capture_12843280-video-index0"
+canon="$fixtures_dev/v4l/by-id/usb-Canon_Inc._Canon_Digital_Camera_B12345-video-index0"
+ln -s /dev/null "$canon"
+ln -s /dev/null "${canon%0}1"
 ln -s /dev/null "$radio"
 ln -s /dev/zero "$video"
 ln -s /dev/null "${video%0}1"
 ln -s /dev/null "$fixtures_dev/v4l/by-id/usb-GroupGets_PureThermal_x-video-index0"
 cat >"$tmp/bin/python3" <<'PYTHON'
 #!/usr/bin/env bash
-if [[ ${2:-} == ground || ${2:-} == sensor ]]; then
-  sed "s|/dev/|$fixtures_dev/|g" | "$real_python" "$@"
+if [[ ${2:-} == ground || ${2:-} == sensor || ${2:-} == companion ]]; then
+  sed "s|/dev/serial/|$fixtures_dev/serial/|g; s|/dev/v4l/|$fixtures_dev/v4l/|g" | "$real_python" "$@"
 else
   exec "$real_python" "$@"
 fi
@@ -61,6 +64,8 @@ for app in manager sensor ground companion; do
   [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
   if [[ $app == companion ]]; then
+    grep -Fxq "LOITER_DEVICE=$canon" .env
+    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$canon")" .env
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
     grep -q '^COMPANION_IMAGE=ghcr.io/.*/aerosentinel-companion:v' release.env
     grep -Fxq 'MANAGER_URL=https://localhost:1833' .env
@@ -72,11 +77,14 @@ for app in manager sensor ground companion; do
     if BAD_PIN=1 ./install.sh localhost "$token"; then exit 1; fi
     cmp .env enrolled
     test "$(grep -c '/api/companion-enroll' requests)" = 1
+    sed -i "s|^LOITER_DEVICE=.*|LOITER_DEVICE=/dev/video0|" .env
     ./install.sh localhost "$token"
     test "$(grep -c '^COMPANION_PASSWORD=' .env)" = 1
     grep -Fxq 'SITE_SETTING=keep' .env
     ./update.sh companion-v1.2.3
     grep -q '/download/companion-v1.2.3/' requests
+    grep -Fxq "LOITER_DEVICE=$canon" .env
+    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$canon")" .env
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
   elif [[ $app != manager ]]; then
     if [[ $app == ground ]]; then
