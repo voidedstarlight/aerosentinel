@@ -27,7 +27,8 @@ jobs:
       - run: npm run build
       - run: node packages/contracts/export.cjs && git diff --exit-code -- packages/contracts/mqtt
       - run: npm test
-      - run: python -m compileall -q apps/ground/src apps/ros
+      - run: python -m compileall -q apps/ground/src apps/companion
+      - run: pip install -r apps/companion/requirements.txt && python apps/companion/smoke.py
       - run: node --test .github/release.test.cjs
       - name: Validate deployment definitions
         env:
@@ -36,7 +37,6 @@ jobs:
           MQTT_HOST: broker
           MQTT_PASSWORD: validation-only
           RELEASE_TAG: v0.0.0-ci
-          GROUND_HOST: 192.0.2.2
           WHIP_URL: https://192.0.2.1:1833/live/fpv/whip
           MEDIA_HOST: 192.0.2.1
           MEDIA_PUBLISH_PASSWORD: validation-only

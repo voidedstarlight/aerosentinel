@@ -15,7 +15,7 @@ for file in .env certs broker-certs ground-ca.crt; do
 done
 existing=false
 if [[ -f .env ]]; then
-  if [[ $app == manager || $app == ros ]]; then
+  if [[ $app == manager || $app == companion ]]; then
     echo "Already installed. Use ./update.sh to update."
     exit 0
   fi
@@ -27,15 +27,13 @@ if [[ $app == sensor && $# != 2 ]]; then
   host=
   bundle=
 fi
-if [[ $app == ros ]]; then
-  (( $# <= 1 )) || fail "Usage: bash install-ros.sh [ground-host]"
-  if [[ -z $host ]]; then read -rp "Ground station IPv4 address or hostname: " host; fi
-  [[ $host =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || fail "Invalid ground station host"
-elif [[ -z $host ]]; then
-  read -rp "Manager server IP or hostname: " host
+if [[ $app == companion ]]; then
+  (( $# == 0 )) || fail "Usage: bash install-companion.sh"
+else
+  if [[ -z $host ]]; then read -rp "Manager server IP or hostname: " host; fi
+  [[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
 fi
-[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
-if [[ $app != manager && $app != ros && -z $bundle ]]; then
+if [[ $app != manager && $app != companion && -z $bundle ]]; then
   read -rsp "Registration token: " bundle
   printf '\n'
 fi
@@ -74,8 +72,8 @@ if [[ $app == manager ]]; then
     openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
     cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
   fi
-elif [[ $app == ros ]]; then
-  echo "GROUND_HOST=$host" > "$envfile"
+elif [[ $app == companion ]]; then
+  echo "SERIAL_DEVICE=/dev/ttyAMA0" > "$envfile"
 else
   command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
   url="https://$host:1833"
@@ -93,7 +91,7 @@ fi
 images=$("${compose[@]}" config --images)
 grep -Fxq "$image" <<< "$images" || fail "Pinned image missing"
 if ! $existing; then "${compose[@]}" pull; fi
-if [[ $app != manager && $app != ros ]]; then
+if [[ $app != manager && $app != companion ]]; then
   pin=${bundle%%.*}
   token=${bundle#*.}
   [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[a-f0-9]{64}$ ]] || fail "Invalid enrollment bundle"
@@ -167,7 +165,7 @@ fi
 mv -T "$envfile" .env
 rmdir "$backup" 2>/dev/null || echo "Previous credentials saved in $backup"
 if [[ $app == ground ]] && ! $existing; then
-  echo "Set VIDEO_DEVICE and VIDEO_GID in .env before starting ground."
+  echo "Set VIDEO_DEVICE, VIDEO_GID, RADIO_DEVICE, RADIO_GID and RADIO_BAUD in .env before starting ground."
   exit 0
 fi
 docker compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml up -d --wait --wait-timeout 90

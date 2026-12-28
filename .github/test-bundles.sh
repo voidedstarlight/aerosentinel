@@ -28,11 +28,11 @@ CURL
 chmod +x "$tmp/bin/"*
 unset GH_TOKEN
 token=$(printf '%043d=.%064d' 0 1)
-for app in manager sensor ground ros; do
+for app in manager sensor ground companion; do
   mkdir "$tmp/$app"
   cd "$tmp/$app"
-  if [[ $app == ros ]]; then
-    bash "$fixtures/install-ros.sh" 192.0.2.20 </dev/null
+  if [[ $app == companion ]]; then
+    bash "$fixtures/install-companion.sh" </dev/null
   else
     printf 'localhost\n%s\n' "$token" | bash "$fixtures/install-$app.sh"
   fi
@@ -41,15 +41,15 @@ for app in manager sensor ground ros; do
   (cd "$tmp" && "./$app/start.sh" && "./$app/stop.sh")
   [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
-  if [[ $app == ros ]]; then
-    grep -Fxq 'GROUND_HOST=192.0.2.20' .env
-    grep -q '^ROS_IMAGE=ghcr.io/.*/aerosentinel-ros:v' release.env
+  if [[ $app == companion ]]; then
+    grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
+    grep -q '^COMPANION_IMAGE=ghcr.io/.*/aerosentinel-companion:v' release.env
     if grep -q '/api/' requests; then exit 1; fi
-    ./update.sh ros-v1.2.3
-    grep -q '/download/ros-v1.2.3/' requests
-    grep -Fxq 'GROUND_HOST=192.0.2.20' .env
+    ./update.sh companion-v1.2.3
+    grep -q '/download/companion-v1.2.3/' requests
+    grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
   elif [[ $app != manager ]]; then
-    if [[ $app == ground ]]; then test -f compose.companion.yaml; fi
+    if [[ $app == ground ]]; then grep -q "bluenviron/mavp2p:" compose.yaml; fi
     if [[ $app == sensor ]]; then
       grep -qx 'DEVICE_ID=East sensor' .env
       grep -qx 'ZONE_ID=East yard' .env

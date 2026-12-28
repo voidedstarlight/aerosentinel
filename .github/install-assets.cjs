@@ -36,7 +36,6 @@ for (const app of release.apps) {
     execFileSync("bash", ["-n", dest]);
   }
   const files = ["compose.yaml", "defaults.env"];
-  if (app === "ground") files.push("compose.companion.yaml");
   if (app === "manager") {
     files.push("mqtt-certs.sh", "proxy.conf", "mediamtx.yml");
     const certs = ["broker.crt", "broker-ca.crt"];

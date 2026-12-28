@@ -1,0 +1,77 @@
+"""Observe one PX4 vehicle. Only fresh battery reports leave this process."""
+import logging
+import os
+import time
+
+import serial
+from battery import COMPONENT, encode, mav
+
+
+class Monitor:
+    def __init__(self, uart, system):
+        self.system = system
+        self.link = mav.MAVLink(uart, srcSystem=system, srcComponent=COMPONENT)
+        self.link.robust_parsing = True
+        self.samples = {}
+        self.last_sent = -float("inf")
+
+    def receive(self, data, now):
+        for msg in self.link.parse_buffer(data) or ():
+            if (msg.get_srcSystem() != self.system
+                    or msg.get_srcComponent() != mav.MAV_COMP_ID_AUTOPILOT1):
+                continue
+            kind = msg.get_type()
+            if kind == "BATTERY_STATUS":
+                if msg.id != 0:
+                    continue
+            elif kind not in ("HEARTBEAT", "EXTENDED_SYS_STATE", "GLOBAL_POSITION_INT"):
+                continue
+            self.samples[kind] = now, msg
+
+        for kind, (at, _) in list(self.samples.items()):
+            if now - at >= 3:
+                del self.samples[kind]
+
+        # Coalesce bursts. Never retransmit an old sample or echo flight commands.
+        if "BATTERY_STATUS" in self.samples and now - self.last_sent >= 1:
+            at, sample = self.samples["BATTERY_STATUS"]
+            if at > self.last_sent:
+                self.link.send(encode(sample))
+                self.last_sent = now
+
+    def state(self):
+        def latest(kind):
+            return self.samples.get(kind, (None, None))[1]
+
+        hb = latest("HEARTBEAT")
+        land = latest("EXTENDED_SYS_STATE")
+        landed = {mav.MAV_LANDED_STATE_ON_GROUND: True,
+                  mav.MAV_LANDED_STATE_IN_AIR: False}
+        return {
+            "armed": bool(hb.base_mode & mav.MAV_MODE_FLAG_SAFETY_ARMED) if hb else None,
+            "custom_mode": hb.custom_mode if hb else None,
+            "system_status": hb.system_status if hb else None,
+            "landed": landed.get(land.landed_state) if land else None,
+            "position_received": "GLOBAL_POSITION_INT" in self.samples,
+            "battery_received": "BATTERY_STATUS" in self.samples,
+        }
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    with serial.Serial(os.getenv("SERIAL_DEVICE", "/dev/ttyAMA0"),
+                       int(os.getenv("SERIAL_BAUD", "921600")),
+                       timeout=0.2, write_timeout=1, exclusive=True) as uart:
+        monitor = Monitor(uart, int(os.getenv("MAV_SYSTEM", "1")))
+        previous = None
+        while True:
+            data = uart.read(4096)
+            monitor.receive(data, time.monotonic())
+            state = monitor.state()
+            if state != previous:
+                logging.info("PX4 %s", state)
+                previous = state
+
+
+if __name__ == "__main__":
+    main()

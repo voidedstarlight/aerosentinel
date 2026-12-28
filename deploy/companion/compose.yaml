@@ -1,0 +1,12 @@
+name: aerosentinel-companion
+services:
+  companion:
+    image: ${COMPANION_IMAGE:?Load release.env}
+    restart: unless-stopped
+    network_mode: none
+    group_add: ["${SERIAL_GID}"]
+    devices:
+      - "${SERIAL_DEVICE}:/dev/ttyAMA0:rw"
+    environment:
+      SERIAL_BAUD: ${SERIAL_BAUD}
+      MAV_SYSTEM: ${MAV_SYSTEM}

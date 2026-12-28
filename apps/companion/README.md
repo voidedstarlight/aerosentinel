@@ -1,0 +1,60 @@
+# MAVLink companion
+
+The Pi observes PX4 on a dedicated UART. Its only outgoing frames are battery
+reports. It never requests streams, changes parameters, arms, or controls flight.
+Mode and system status are raw MAVLink values. The local journal logs state
+changes without coordinates. Only battery data goes to the ground app.
+
+## Pixhawk 6C and Pi
+
+On a disarmed bench, save the original settings. With TELEM1 already running
+the SiK radio and TELEM2 wired to the Pi, use the following PX4 parameters.
+Check the instance assignments before changing them.
+
+| Setting | Value |
+| --- | --- |
+| UXRCE_DDS_CFG | Disabled (0) |
+| MAV_0_CONFIG / MAV_0_FORWARD | TELEM1 (101) / enabled |
+| MAV_1_CONFIG / MAV_1_FORWARD | TELEM2 (102) / enabled |
+| MAV_1_MODE | Onboard (2) |
+| SER_TEL2_BAUD | 921600 |
+| MAV_PROTO_VER | 2 |
+
+Reboot PX4. Stop any DDS agent or serial console on the Pi UART.
+Follow the [release installation](../../README.md#5-mavlink-companion).
+Override SERIAL_DEVICE, SERIAL_GID, SERIAL_BAUD and MAV_SYSTEM in .env if needed.
+Use the device group number from `stat -Lc %g /dev/ttyAMA0`. Run ./start.sh
+after changing settings. The container needs no network.
+
+## Ground station
+
+Use the [ground installer](../../README.md#4-ground-station). The base Compose
+file includes bluenviron/mavp2p. Set RADIO_DEVICE to a persistent
+/dev/serial/by-id path if possible, RADIO_GID to its numeric group, RADIO_BAUD
+to the ground radio's local serial speed (default 57600) and MAV_SYSTEM to
+the aircraft ID (default 1). Keep the video device configuration as before.
+Start with ./start.sh. Only mavp2p should open the serial device. For QGroundControl
+add a UDP link with a free local port and a target of 127.0.0.1:14552.
+The ground publisher receives on port 14551 inside the router's network namespace.
+
+The router heartbeat makes the ground link visible to PX4 for forwarding.
+Keep both SiK radios configured for MAVLink 2 transport. The Pi reads
+BATTERY_STATUS from autopilot component 1, battery ID 0. At most once per
+second it sends a broadcast TUNNEL from component 191 containing ASB1,
+signed percent and little-endian signed centiamps. Negative readings mean
+unknown. The wrapper avoids injecting external battery measurements into PX4.
+IDs and CRCs filter traffic but do not authenticate the radio sender.
+
+With FPV on or off, check ground logs for companion battery reports.
+The existing authenticated status WebSocket carries percent and milliamps
+to the manager. Check /drone while signed in. Use a single connected station.
+Zero is valid. USB-only power can give unknown values. Stop the companion
+to check expiry after three seconds plus WebSocket and dashboard polling time.
+The manager drops a silent station's reading after 3.5 seconds.
+
+## Local smoke test
+
+From the repo root, install apps/companion/requirements.txt into a virtual
+environment and run `python apps/companion/smoke.py`. This exercises the
+frame conversion and ground parser without a radio. To run the monitor from
+source, set PYTHONPATH=packages/telemetry before launching monitor.py.

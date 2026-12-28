@@ -1,0 +1,4 @@
+**
+!apps/companion/monitor.py
+!apps/companion/requirements.txt
+!packages/telemetry/battery.py

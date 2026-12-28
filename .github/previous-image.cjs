@@ -19,7 +19,8 @@ function paths(app) {
           "package-lock.json",
           "apps/sensor/package.json",
         ]
-      : app === "ros" ? [] : ["packages/media"]),
+      : app === "companion" ? ["packages/telemetry"]
+      : app === "ground" ? ["packages/media", "packages/telemetry"] : ["packages/media"]),
   ];
 }
 module.exports = paths;
