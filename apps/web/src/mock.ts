@@ -8,8 +8,6 @@ export const positions: Record<string, [number, number]> = {
   H1: [-120.5369, 46.5728],
   AD4: [-120.5365, 46.5708],
   H2: [-120.5354, 46.572],
-  drone: [-120.5377, 46.5715],
-  flight: [-120.5368, 46.5725],
 };
 export function makeSensor(id: string, area: string, index = -1) {
   const thermal =

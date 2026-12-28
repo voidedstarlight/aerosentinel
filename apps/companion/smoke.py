@@ -44,10 +44,25 @@ async def main():
     pi.receive(b"", 6)
     assert not pi.samples and not uart.getvalue()
     await asyncio.sleep(3.1)
-    for bad in (packet, frame[:-1], frame[:-1] + bytes([frame[-1] ^ 1])):
+    for bad in (sample(80, 1, system=2), frame[:-1], frame[:-1] + bytes([frame[-1] ^ 1])):
         ground.datagram_received(bad, None)
     assert ground.latest is None
-    print("Battery relay, filtering, zero, unknown and expiry passed")
+    def gps(fix, lat=465123456, system=1):
+        link = mav.MAVLink(None, srcSystem=system, srcComponent=1)
+        return link.gps_raw_int_encode(100, fix, lat, -1201234567, 0, 0, 0, 0, 0, 10).pack(link)
+
+    ground.datagram_received(sample(42, 30) + gps(3), None)
+    assert ground.latest == {"percent": 42, "currentMa": 300}
+    assert ground.position == {"latitude": 46.5123456, "longitude": -120.1234567}
+    ground.datagram_received(gps(1), None)
+    assert ground.position is None and ground.latest
+    ground.datagram_received(gps(3, system=2) + gps(3, 910000000), None)
+    assert ground.position is None
+    ground.datagram_received(gps(3), None)
+    await asyncio.sleep(3.1)
+    ground.datagram_received(sample(0, 0), None)
+    assert ground.position is None and ground.latest["percent"] == 0
+    print("Battery relay, direct SiK, GPS fix, filtering and expiry passed")
 
 
 if __name__ == "__main__":

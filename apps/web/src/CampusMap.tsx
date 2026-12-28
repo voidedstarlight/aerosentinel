@@ -88,9 +88,14 @@ export function Pin({
   return createPortal(children, element);
 }
 
-export function DronePin({ flying = false }: { flying?: boolean }) {
+export function DronePin({ point, follow = false }: { point: Point; follow?: boolean }) {
+  const map = useContext(MapContext);
+  const [lng, lat] = point;
+  useEffect(() => {
+    if (follow) map?.setCenter([lng, lat]);
+  }, [map, follow, lng, lat]);
   return (
-    <Pin id={flying ? "flight" : "drone"}>
+    <Pin id="drone" point={point}>
       <a href="/drone" className="drone-pin" aria-label="Drone">
         <Drone />
       </a>
@@ -101,28 +106,28 @@ export function DronePin({ flying = false }: { flying?: boolean }) {
 export function Mini({ kind }: { kind: string }) {
   return (
     <CampusMap mini>
-      {kind === "drone" || kind === "flight" ? (
-        <DronePin flying={kind === "flight"} />
-      ) : null}
-      {kind !== "drone" && (
-        <Pin id={kind === "flight" ? "AD3" : kind}>
-          <MapPin className="sensor-pin" aria-label="Sensor" />
-        </Pin>
-      )}
+      <Pin id={kind}>
+        <MapPin className="sensor-pin" aria-label="Sensor" />
+      </Pin>
     </CampusMap>
   );
 }
 
-export function FitSensors({ points }: { points: Point[] }) {
+export function FitSensors({ points, drone }: { points: Point[]; drone: Point | null }) {
   const map = useContext(MapContext);
-  const fitted = useRef(false);
+  const fitted = useRef({ sensors: false, drone: false });
   useEffect(() => {
-    if (!map || !points.length || fitted.current) return;
+    // Fit when each source first arrives, then leave pan and zoom to the operator.
+    const firstSensors = points.length > 0 && !fitted.current.sensors;
+    const firstDrone = drone && !fitted.current.drone;
+    if (!map || (!firstSensors && !firstDrone)) return;
     const bounds = new LngLatBounds();
     for (const point of points) bounds.extend(point);
+    if (drone) bounds.extend(drone);
     map.fitBounds(bounds, { padding: 60, maxZoom: 16, duration: 0 });
-    fitted.current = true;
-  }, [map, points]);
+    if (points.length) fitted.current.sensors = true;
+    if (drone) fitted.current.drone = true;
+  }, [map, points, drone]);
   return null;
 }
 

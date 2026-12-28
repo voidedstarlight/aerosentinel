@@ -43,12 +43,17 @@ signed percent and little-endian signed centiamps. Negative readings mean
 unknown. The wrapper avoids injecting external battery measurements into PX4.
 IDs and CRCs filter traffic but do not authenticate the radio sender.
 
-With FPV on or off, check ground logs for companion battery reports.
-The existing authenticated status WebSocket carries percent and milliamps
-to the manager. Check /drone while signed in. Use a single connected station.
-Zero is valid. USB-only power can give unknown values. Stop the companion
-to check expiry after three seconds plus WebSocket and dashboard polling time.
-The manager drops a silent station's reading after 3.5 seconds.
+Ground prefers the Pi's battery report and falls back to PX4 BATTERY_STATUS
+for battery 0. GPS_RAW_INT comes directly from the Pixhawk over the same SiK
+link. A valid 2D or better GPS fix is required. Ground expires each source
+independently after three seconds. Stopping the Pi alone can leave both
+readings available through PX4.
+
+With FPV on or off, check ground logs for incoming telemetry. The authenticated
+status WebSocket reports charge, milliamps and position to the manager.
+Check /drone and the main map while signed in. Zero charge and current are valid.
+USB-only power can give unknown readings. The manager drops a silent station's
+readings after 3.5 seconds. See [QGroundControl setup](../../README.md#qgroundcontrol-and-sik-telemetry).
 
 ## Local smoke test
 

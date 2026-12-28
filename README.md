@@ -144,6 +144,12 @@ Connect one FTDI FT231X radio and one MACROSILICON capture adapter before instal
 
 Enter the ground radio's local serial speed at the `RADIO_BAUD` prompt. Enter accepts the saved value or 57600 on first install. To check, close any other program using the radio, select its COM port in Mission Planner, try 57600 with the vehicle disconnected, then choose **Initial Setup → Optional Hardware → SiK Radio → Load Settings**. Read **Local → Baud**. A value of 57 means 57600. The air speed is a separate setting. See the [SiK configuration guide](https://ardupilot.org/copter/docs/common-configuring-a-telemetry-radio-using-mission-planner.html).
 
+#### QGroundControl and SiK telemetry
+
+On the ground station, leave the SiK serial port to mavp2p. In QGroundControl disable automatic connection to telemetry radios, disconnect any existing serial link, then add a **UDP** link in **Application Settings → Comm Links**. Choose a free local listening port (for example 14553) and add **`127.0.0.1:14552`** as the target host and port. Save and connect. Port 14552 is the host port Docker forwards to mavp2p. Port 14551 is internal to the ground publisher.
+
+The Drone page shows battery charge, current and live GPS coordinates. Its map follows the aircraft. The main map includes the drone alongside registered sensors. Both maps hide the drone when the GPS fix is lost or telemetry expires. Telemetry works independently of video and QGroundControl.
+
 Opening the Drone page requests 1920×1080 H.264 over MediaMTX using WHIP and WHEP. Allow UDP 8189 to the manager. The shared stream uses the highest active request (0.2, 2 or 8 fps) and stops when the last 30-second viewer lease expires. Set `FPV_PUBLISH_ENABLED=false` in `.env` and run `./start.sh` to disable capture while keeping telemetry.
 
 ### 5. MAVLink companion

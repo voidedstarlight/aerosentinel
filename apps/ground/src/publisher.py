@@ -99,6 +99,7 @@ async def session(socket, companion):
             payload = {"status": state}
             if companion:
                 payload["battery"] = companion.latest
+                payload["position"] = companion.position
             await socket.send(json.dumps(payload))
             try:
                 await asyncio.wait_for(changed.wait(), timeout=1 if companion else 15)

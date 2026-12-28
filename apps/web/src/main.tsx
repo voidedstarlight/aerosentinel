@@ -82,19 +82,25 @@ function ChangeNotice({ go }: { go: (url: string) => void }) {
   );
 }
 
-function DroneBattery() {
-  const [reading, setReading] = useState<{
-    percent: number | null;
-    currentMa: number | null;
-  } | null>(null);
+type Telemetry = {
+  battery: { percent: number | null; currentMa: number | null } | null;
+  position: { longitude: number; latitude: number } | null;
+};
+
+function useTelemetry(active: boolean) {
+  const [reading, setReading] = useState<Telemetry | null>(null);
   useEffect(() => {
+    if (!active) {
+      setReading(null);
+      return;
+    }
     const controller = new AbortController();
     let timer: number;
     async function refresh() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(2000)]);
       try {
-        const { battery } = await api("drone/battery", undefined, "GET", signal);
-        if (!controller.signal.aborted) setReading(battery);
+        const data = await api("drone/telemetry", undefined, "GET", signal);
+        if (!controller.signal.aborted) setReading(data);
       } catch {
         if (!controller.signal.aborted) setReading(null);
       }
@@ -105,7 +111,11 @@ function DroneBattery() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, []);
+  }, [active]);
+  return reading;
+}
+
+function DroneBattery({ reading }: { reading: Telemetry["battery"] }) {
   const percent = reading?.percent;
   const current = reading?.currentMa;
   return (
@@ -131,6 +141,11 @@ function Website({ user }: { user: Account }) {
     id = url.searchParams.get("id");
   const admin = user.role === "administrator",
     manage = user.role !== "reviewer";
+  const telemetry = useTelemetry(!page || page === "drone");
+  const position = telemetry?.position;
+  const drone: [number, number] | null = position
+    ? [position.longitude, position.latitude]
+    : null;
   const inventory = useSensors(!page || page === "sensors" ? path : null);
   const record = inventory.devices?.find((d) => d.device_id === id);
   const [registration, setRegistration] = useState<string>();
@@ -461,9 +476,16 @@ function Website({ user }: { user: Account }) {
           </div>
           <div>
             <h2>Drone GPS</h2>
-            <Mini kind={mission ? "flight" : "drone"} />
+            <CampusMap mini>
+              {drone && <DronePin point={drone} follow />}
+            </CampusMap>
+            <small>
+              {position
+                ? `${position.latitude.toFixed(6)}, ${position.longitude.toFixed(6)}`
+                : "GPS unavailable"}
+            </small>
             <h2>Battery</h2>
-            <DroneBattery />
+            <DroneBattery reading={telemetry?.battery ?? null} />
             {mission ? (
               <h2>Loiter camera will start recording automatically</h2>
             ) : (
@@ -490,8 +512,8 @@ function Website({ user }: { user: Account }) {
     );
     return (
       <CampusMap>
-        <FitSensors points={mapped.map((d) => d.point)} />
-        <DronePin />
+        <FitSensors points={mapped.map((d) => d.point)} drone={drone} />
+        {drone && <DronePin point={drone} />}
         {mapped.map((d) => {
           const n = d.incidents;
           return (

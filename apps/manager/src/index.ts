@@ -318,6 +318,10 @@ async function start() {
     percent: z.number().int().min(0).max(100).nullable(),
     currentMa: z.number().int().nonnegative().nullable(),
   });
+  const positionSchema = z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  });
   type Battery = z.infer<typeof batterySchema>;
   type Feed = {
     station: string;
@@ -325,7 +329,8 @@ async function start() {
     status: FeedStatus;
     updatedAt: string;
     battery: Battery | null;
-    batteryAt: number;
+    position: z.infer<typeof positionSchema> | null;
+    telemetryAt: number;
   };
   let feed: Feed | undefined;
   const requests = new Map<string, { fps: number; expires: number }>();
@@ -351,9 +356,15 @@ async function start() {
     updateRate();
     return { path: groundPath, fps: currentRate };
   });
-  app.get("/api/drone/battery", async () => ({
-    battery: feed && Date.now() - feed.batteryAt < 3500 ? feed.battery : null,
-  }));
+  function telemetry() {
+    const fresh = feed && Date.now() - feed.telemetryAt < 3500 ? feed : null;
+    return { battery: fresh?.battery ?? null, position: fresh?.position ?? null };
+  }
+  app.get("/api/drone/battery", async () => ({ battery: telemetry().battery }));
+  app.get("/api/drone/telemetry", async (_, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return telemetry();
+  });
   async function listGroundStations(user: User) {
     if (user.role === "reviewer") return [];
     const { rows } = await db.query(
@@ -497,7 +508,8 @@ async function start() {
         socket,
         status: "off" as FeedStatus,
         battery: null as Battery | null,
-        batteryAt: 0,
+        position: null,
+        telemetryAt: 0,
         updatedAt: new Date().toISOString(),
       };
       feed = entry;
@@ -521,12 +533,14 @@ async function start() {
           .object({
             status: z.enum(["off", "starting", "live", "interrupted"]),
             battery: batterySchema.nullish(),
+            position: positionSchema.nullish(),
           })
           .safeParse(message);
         if (!report.success) return socket.close(1008, "Invalid feed report");
         arm();
         entry.battery = report.data.battery ?? null;
-        entry.batteryAt = Date.now();
+        entry.position = report.data.position ?? null;
+        entry.telemetryAt = Date.now();
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;
         entry.updatedAt = new Date().toISOString();
