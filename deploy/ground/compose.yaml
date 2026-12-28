@@ -13,6 +13,7 @@ services:
       - --hb-version=2
       - serial:/dev/radio:${RADIO_BAUD}
       - udpc:127.0.0.1:14551
+      - udpc:127.0.0.1:14553
       - udps:0.0.0.0:14550
     ports:
       - "127.0.0.1:14552:14550/udp"
@@ -27,6 +28,7 @@ services:
     environment:
       GROUND_VERSION: ${GROUND_VERSION:-local}
       COMPANION_BIND: 127.0.0.1
+      APPROVED_ROUTES: ${APPROVED_ROUTES:-}
       MAV_SYSTEM: ${MAV_SYSTEM}
       FPV_PUBLISH_ENABLED: ${FPV_PUBLISH_ENABLED}
       WHIP_URL: ${WHIP_URL:?Set WHIP_URL}

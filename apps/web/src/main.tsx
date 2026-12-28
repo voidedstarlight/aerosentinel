@@ -84,10 +84,13 @@ function ChangeNotice({ go }: { go: (url: string) => void }) {
   );
 }
 
+type Flight = {incident_id:number; sensor_id:string; state:string; requested_at:string};
 type Telemetry = {
+  mission: Flight | null;
+  recent: Flight[];
   ground: Service;
   companion: Service;
-  battery: { percent: number | null; currentMa: number | null } | null;
+  battery: { voltageMv?: number | null; percent: number | null; currentMa: number | null } | null;
   position: { longitude: number; latitude: number } | null;
 };
 
@@ -120,14 +123,11 @@ function useTelemetry(active: boolean) {
 }
 
 function DroneBattery({ reading }: { reading: Telemetry["battery"] }) {
-  const percent = reading?.percent;
+  const voltage = reading?.voltageMv;
   const current = reading?.currentMa;
   return (
-    <div className="battery" style={{
-      background: percent == null ? undefined :
-        `linear-gradient(to right, var(--green) ${percent}%, transparent ${percent}%)`,
-    }}>
-      <strong>{percent == null ? "Unavailable" : `${percent}%`}</strong>
+    <div className="battery">
+      <strong>{voltage == null ? "Voltage unavailable" : `${(voltage / 1000).toFixed(2)} V`}</strong>
       <small>{current == null ? "Current unavailable" : `Drawing ${current} mA`}</small>
     </div>
   );
@@ -175,7 +175,7 @@ function Website({ user }: { user: Account }) {
   const [menu, toggle] = useState(false);
   const [devices, setDevices] = useState(sensors);
   const cases = incidents;
-  const [mission, previewMission] = useState(false);
+
 
   const url = new URL(path, location.origin);
   const page = url.pathname.split("/")[1],
@@ -234,19 +234,13 @@ function Website({ user }: { user: Account }) {
     const d = devices.find((d) => d.id === key);
     return d ? label(d) : key + " (deleted)";
   }
-  function list(rows: Incident[], missions = false) {
+  function list(rows: Incident[]) {
     return rows.map((c) => (
       <IncidentLink className="case" key={c.id} id={c.id} go={go}>
-        #{c.id} {c.title} {(!sensor || missions) && name(c.sensor)}
+        #{c.id} {c.title} {!sensor && name(c.sensor)}
         <span>
           <Status open={c.open} />  | {" "}
-          {missions ? (
-            "Landed 2026/12/01 19:33  |  Flight time 5:23"
-          ) : (
-            <>
-              <Severity value={c.priority} />  |  {c.date}
-            </>
-          )}
+          <Severity value={c.priority} />  |  {c.date}
         </span>
       </IncidentLink>
     ));
@@ -469,13 +463,12 @@ function Website({ user }: { user: Account }) {
       }
       return <p>Sensor not found.</p>;
     }
-    const flight = cases.find((c) => c.id === 85)!;
-    const origin = devices.find((d) => d.id === flight.sensor);
+    const mission = telemetry?.mission;
     if (page === "drone")
       return (
         <div className={mission ? "columns mission" : "columns"}>
           <div>
-            <h1>Drone {mission ? "on Mission" : "on Standby"}</h1>
+            <h1>Drone {mission ? "on Mission" : !telemetry?.ground.online ? "status unavailable" : "on Standby"}</h1>
             <ServiceStatus name="Companion computer" service={telemetry && telemetry.companion} />
             <ServiceStatus name="Ground station" service={telemetry && telemetry.ground} />
             <GroundStations user={user} />
@@ -484,43 +477,27 @@ function Website({ user }: { user: Account }) {
                 <h2>Current mission</h2>
                 <button
                   className="case plain"
-                  onClick={() => go("/incidents?id=" + flight.id)}
+                  onClick={() => go("/incidents?id=" + mission.incident_id)}
                 >
-                  #{flight.id} {flight.title} (
-                  {origin
-                    ? [origin.name, origin.area].join(", ")
-                    : name(flight.sensor)}
-                  )
-                  <span>
-                    <Status open={flight.open} />  |  Takeoff was 2026/12/01
-                    19:33  |  Current flight time 0:20
-                  </span>
+                  #{mission.incident_id} {mission.sensor_id}
+                  <span>{mission.state} · Requested {new Date(mission.requested_at).toLocaleString()}</span>
                 </button>
+                {mission.state === "unconfirmed" && <p role="alert">Launch unconfirmed. Check aircraft and arming state in QGroundControl.</p>}
                 <FpvCamera />
-                <h2>Override Controls</h2>
-                Connect a USB controller to override flight controls
+                <p>Monitor PX4 and use the ground station for manual override.</p>
               </>
             ) : (
               <>
                 <h2>Recent missions</h2>
-                <Missions
-                  rows={list(
-                    cases.filter((c) =>
-                      [85, 82, 77, 65, 44, 12, 5].includes(c.id),
-                    ),
-                    true,
-                  )}
-                />
+                <Missions rows={(telemetry?.recent ?? []).map((row) => (
+                  <IncidentLink className="case" key={row.requested_at} id={row.incident_id} go={go}>
+                    #{row.incident_id} {row.sensor_id}
+                    <span>{row.state} · Requested {new Date(row.requested_at).toLocaleString()}</span>
+                  </IncidentLink>
+                ))} />
               </>
             )}
-            <p>
-              <button
-                className="light"
-                onClick={() => previewMission(!mission)}
-              >
-                Preview {mission ? "standby" : "active mission"}
-              </button>
-            </p>
+
           </div>
           <div>
             <h2>Drone GPS</h2>

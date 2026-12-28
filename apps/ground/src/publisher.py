@@ -78,7 +78,12 @@ async def session(socket, companion):
         enabled = os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true"
         try:
             async for message in socket:
-                fps = json.loads(message)["fps"]
+                command = json.loads(message)
+                if "mission" in command:
+                    if companion and getattr(companion, "flights", None):
+                        companion.flights.request(command["mission"])
+                    continue
+                fps = command["fps"]
                 if not enabled or fps == rate or fps not in (0, 0.2, 2, 8):
                     continue
                 rate = fps
@@ -104,6 +109,10 @@ async def session(socket, companion):
             changed.clear()
             payload = {"status": state, "groundVersion": os.getenv("GROUND_VERSION") or "local"}
             if companion:
+                if flights := getattr(companion, "flights", None):
+                    payload["missions"] = True
+                    if flights.status:
+                        payload["flight"] = flights.status
                 payload["battery"] = companion.latest
                 payload["position"] = companion.position
                 payload["companion"] = companion.service
@@ -200,6 +209,9 @@ async def run():
         listener, companion = await asyncio.get_running_loop().create_datagram_endpoint(
             Companion, local_addr=(host, int(os.getenv("COMPANION_PORT", "14551")))
         )
+    if companion and os.getenv("APPROVED_ROUTES") not in (None, "", "{}"):
+        from missions import Flights
+        companion.flights = Flights(companion)
     reporter = asyncio.create_task(report_status(endpoint, tls, auth, companion))
     try:
         await stop.wait()

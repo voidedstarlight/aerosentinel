@@ -218,6 +218,101 @@ export function recordingRoutes(app: FastifyInstance) {
     },
   );
 
+  app.post(
+    "/api/loiter/:mission",
+    {
+      bodyLimit: 64 * 1024 ** 2,
+      onRequest: async (req, res) => {
+        const key = /^Bearer ([a-f0-9]{64})$/.exec(
+          req.headers.authorization ?? "",
+        )?.[1];
+        const { mission } = z.object({ mission: z.uuid() }).parse(req.params);
+        if (
+          !key ||
+          !(
+            await db.query(
+              `SELECT 1 FROM missions m JOIN companion_access c ON c.generation=m.recorder_generation
+           WHERE m.mission_id=$1 AND m.upload_hash=$2`,
+              [mission, hash(key)],
+            )
+          ).rowCount
+        )
+          return res.code(403).send();
+      },
+    },
+    async (req, res) => {
+      const { mission } = z.object({ mission: z.uuid() }).parse(req.params);
+      const { start } = z
+        .object({ start: z.iso.datetime({ offset: true }) })
+        .parse(req.query);
+      const end = new Date(Date.parse(start) + 60000).toISOString();
+      const name = "loiter-" + mission;
+      const {
+        rows: [item],
+      } = await db.query(
+        `SELECT m.incident_id,a.state,a.checksum FROM missions m LEFT JOIN assets a
+       ON a.incident_id=m.incident_id AND a.version=m.evidence_version
+       WHERE m.mission_id=$1 AND m.state IN ('flying','landed','preparing','unconfirmed','requested')`,
+        [mission],
+      );
+      if (!item) return res.code(409).send();
+      const bytes = req.body;
+      if (!Buffer.isBuffer(bytes)) return res.code(400).send();
+      if (!bytes.length) return { state: item.state ?? "Pending" };
+      const checksum = hash(bytes);
+      if (item.checksum && item.checksum !== checksum)
+        return res.code(409).send();
+      if (item.state && item.state !== "Pending") return { state: item.state };
+      const { id } = await (
+        await archive("captures", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            requestId: mission,
+            incidentId: item.incident_id,
+            triggeredAt: start,
+            requestedMs: 60000,
+            sourceId: "drone_loiter",
+            deviceId: "drone",
+            channel: "loiter",
+            type: "drone_loiter",
+            startedAt: start,
+            endedAt: end,
+            coverage: "complete",
+          }),
+        })
+      ).json();
+      await upload(id, bytes, checksum);
+      // Serialize against observation merges. A retry reuses the assigned revision.
+      await db.query(
+        `
+      WITH locked AS (
+        SELECT * FROM missions WHERE mission_id=$1 FOR UPDATE
+      ), bumped AS (
+        UPDATE incidents SET version=version+1 WHERE id IN
+          (SELECT incident_id FROM locked WHERE evidence_version IS NULL) RETURNING id,version
+      ), assigned AS (
+        UPDATE missions m SET evidence_version=b.version,state='landed' FROM bumped b
+        WHERE m.mission_id=$1 RETURNING m.incident_id,m.evidence_version
+      )
+      INSERT INTO assets(incident_id,version,asset_id,source_name,title,started_at,ended_at,state,storage_ref,checksum,coverage)
+      SELECT incident_id,evidence_version,$2,'loiter','Drone loiter camera',$3,$4,'Processing',$5,$6,'complete'
+      FROM assigned`,
+        [mission, name, start, end, id, checksum],
+      );
+      if (item.state === "Pending")
+        await transition(
+          item.incident_id,
+          name,
+          "Processing",
+          id,
+          checksum,
+          "complete",
+        );
+      return { state: "Processing" };
+    },
+  );
+
   let busy = false;
   const timer = setInterval(async () => {
     if (busy) return;

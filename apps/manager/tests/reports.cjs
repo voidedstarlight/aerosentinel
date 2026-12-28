@@ -123,13 +123,17 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   app.addHook("onRequest", async (req) => {
     req.user = { username: "Tester" };
   });
-  load("incidents").incidentRoutes(app);
+  await pg.exec(`INSERT INTO nodes(device_id,zone_id,ip,latitude,longitude) VALUES('cam','west','127.0.0.2',51,-1);
+    INSERT INTO observations SELECT id,version,'cam',event_id,observation FROM incidents;`);
+  let assignment;
+  load("incidents").incidentRoutes(app,()=>({station:"test",socket:{send(data){assignment=JSON.parse(data).mission}}}));
   const url = "/api/incidents/1";
   assert.equal(
     (await app.inject({ method: "POST", url: url + "/mission-request" }))
       .statusCode,
     200,
   );
+  assert.deepEqual(assignment.target,{latitude:51,longitude:-1});
   assert.equal(
     (await app.inject(url)).json().events[0].type,
     "mission.requested",
@@ -476,6 +480,10 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.equal(await add(second, two), 1);
   assert.equal(await add(randomUUID(), one, "b"), 2);
   await pg.exec(migration);
+  app.addHook("onRequest", async (req) => {
+    req.user = {username:"staff",admin:true,role:"administrator"};
+  });
+  load("ground").groundAccess(app,"pin","fpv");
   load("recordings").recordingRoutes(app);
   load("incidents").incidentRoutes(app);
   const probe = (event, key, coverage = "complete") =>
@@ -507,6 +515,55 @@ test("merged recordings retain per-event authorization, identity and source titl
     ],
   );
   assert.equal(detail.observations.length, 2);
+  await pg.exec(`UPDATE nodes SET latitude=51,longitude=-1 WHERE device_id='a';
+    UPDATE observations SET observation=jsonb_set(observation,'{observed_at}','"2026-02-01T11:59:00Z"')
+    WHERE incident_id=1 AND version=2`);
+  const flight = await load("missions").requestFlight(1,"tester","station");
+  assert.equal(flight.observation_version,1);
+  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"flying"});
+  const capture = randomUUID();
+  t.mock.method(global,"fetch",async (path,init)=>{
+    if (path.endsWith("/captures")) {
+      assert.equal(JSON.parse(init.body).type,"drone_loiter");
+      return Response.json({id:capture});
+    }
+    if (path.endsWith("/"+capture)) return Response.json({files:[]});
+    return new Response(null,{status:204,headers:{location:"uploads/"+randomUUID()}});
+  });
+  const before = {...process.env};
+  process.env.ARCHIVE_TOKEN = "archive";
+  const register = () => app.inject({method:"POST",url:"/api/companion/register"});
+  const enrollment = (await register()).json();
+  assert.ok(enrollment.bundle.startsWith("pin."));
+  const enroll = () => app.inject({method:"POST",url:"/api/companion-enroll",
+    payload:{token:enrollment.bundle.split(".")[1]}});
+  const {password} = (await enroll()).json();
+  assert.match(password,/^[a-f0-9]{64}$/);
+  assert.equal((await enroll()).statusCode,403);
+  const uploadKey = "3".repeat(64);
+  const authorize = (secret) => app.inject({method:"POST",
+    url:"/api/loiter/"+flight.mission_id+"/authorize",
+    headers:{authorization:"Bearer "+secret},
+    payload:{upload_hash:createHash("sha256").update(uploadKey).digest("hex")}});
+  assert.equal((await authorize(one)).statusCode,403);
+  assert.equal((await authorize(password)).statusCode,200);
+  t.after(()=>{process.env=before;});
+  const post = (key=uploadKey,id=flight.mission_id) => app.inject({method:"POST",url:"/api/loiter/"+id,
+    query:{start:"2026-02-01T12:05:00Z"},headers:{authorization:"Bearer "+key,
+    "content-type":"application/octet-stream"},payload:Buffer.from("clip")});
+  assert.equal((await post(password)).statusCode,403);
+  assert.equal((await post(uploadKey,randomUUID())).statusCode,403);
+  const result = await post();
+  assert.equal(result.statusCode,200,result.body);
+  assert.equal((await post()).json().state,"Processing");
+  await load("recordings").transition(1,"loiter-"+flight.mission_id,"Ready");
+  assert.equal((await post()).json().state,"Ready");
+  await app.inject({method:"POST",url:"/api/companion/revoke"});
+  assert.equal((await post()).statusCode,403);
+  assert.equal((await authorize(password)).statusCode,403);
+  assert.deepEqual((await pg.query("SELECT version FROM incident_reports WHERE incident_id=1 AND version>=3")).rows,[{version:3}]);
+  assert.equal((await app.inject("/api/incidents/1")).json().media[2].state,"Ready");
+
   await pg.exec("UPDATE incidents SET status='Closed' WHERE id=1");
   assert.equal(await add(randomUUID(), one), 3);
 });

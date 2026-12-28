@@ -1,4 +1,6 @@
 """Observe one PX4 vehicle. Only battery, host metrics and service reports leave this process."""
+from pathlib import Path
+from observer import Observer
 import logging
 import os
 import time
@@ -15,6 +17,8 @@ class Monitor:
         self.link = mav.MAVLink(uart, srcSystem=system, srcComponent=COMPONENT)
         self.link.robust_parsing = True
         self.samples = {}
+        root = os.getenv("LOITER_DIR")
+        self.observer = Observer(Path(root),self.link,system) if root else None
         self.last_sent = self.last_status = -float("inf")
         psutil.cpu_percent()
         self.last_metrics = time.monotonic()
@@ -22,6 +26,8 @@ class Monitor:
 
     def receive(self, data, now):
         for msg in self.link.parse_buffer(data) or ():
+            if self.observer:
+                self.observer.receive(msg, now)
             if (msg.get_srcSystem() != self.system
                     or msg.get_srcComponent() != mav.MAV_COMP_ID_AUTOPILOT1):
                 continue
@@ -29,9 +35,12 @@ class Monitor:
             if kind == "BATTERY_STATUS":
                 if msg.id != 0:
                     continue
-            elif kind not in ("HEARTBEAT", "EXTENDED_SYS_STATE", "GLOBAL_POSITION_INT"):
+            elif kind not in ("SYS_STATUS", "HEARTBEAT", "EXTENDED_SYS_STATE", "GLOBAL_POSITION_INT", "MISSION_CURRENT"):
                 continue
             self.samples[kind] = now, msg
+
+        if self.observer:
+            self.observer.tick(self.samples, now)
 
         for kind, (at, _) in list(self.samples.items()):
             if now - at >= 3:
@@ -50,8 +59,10 @@ class Monitor:
                 logging.warning("Host metrics unavailable: %s", error)
 
         # Coalesce bursts. Never retransmit an old sample or echo flight commands.
-        if "BATTERY_STATUS" in self.samples and now - self.last_sent >= 1:
-            at, sample = self.samples["BATTERY_STATUS"]
+        # Some PX4 streams only publish battery fields in SYS_STATUS.
+        reading = self.samples.get("BATTERY_STATUS") or self.samples.get("SYS_STATUS")
+        if reading and now - self.last_sent >= 1:
+            at, sample = reading
             if at > self.last_sent:
                 self.link.send(encode(sample))
                 self.last_sent = now
@@ -70,7 +81,7 @@ class Monitor:
             "system_status": hb.system_status if hb else None,
             "landed": landed.get(land.landed_state) if land else None,
             "position_received": "GLOBAL_POSITION_INT" in self.samples,
-            "battery_received": "BATTERY_STATUS" in self.samples,
+            "battery_received": "BATTERY_STATUS" in self.samples or "SYS_STATUS" in self.samples,
         }
 
 

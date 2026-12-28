@@ -5,3 +5,4 @@
 !packages/media/whip.py
 !packages/telemetry/battery.py
 !packages/telemetry/host_metrics.py
+!packages/telemetry/flight.py

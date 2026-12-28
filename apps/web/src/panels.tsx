@@ -20,6 +20,7 @@ export function Token() {
 }
 export function Missions({ rows }: { rows: React.ReactNode[] }) {
   const [all, set] = useState(false);
+  if (!rows.length) return <p>No recent missions.</p>;
   return (
     <>
       <div className={all ? "" : "fade"}>{all ? rows : rows.slice(0, 2)}</div>
@@ -118,7 +119,7 @@ function measurement(key: string, value: unknown) {
 }
 const labels: Record<string, string> = {
   "observation.merged": "Observation merged",
-  "mission.requested": "Drone mission requested (mock)",
+  "mission.requested": "Drone mission requested",
   "incident.raised": "Incident triggered",
   "recording.processing": "Recording uploaded",
   "recording.ready": "Recording available",
@@ -170,7 +171,8 @@ export function Details({
     try {
       await api(path + endpoint, body, endpoint ? "POST" : "PATCH");
       refresh((n) => n + 1);
-      if (endpoint === "/comments") write("");
+      if (endpoint === "/mission-request") go("/drone");
+      else if (endpoint === "/comments") write("");
       else if ("status" in body) change("");
     } catch (e) {
       refresh((n) => n + 1);
@@ -246,14 +248,13 @@ export function Details({
             ),
           )}
         </p>
-        <button disabled={busy} onClick={() => mission.current?.showModal()}>
+        <button disabled={busy || !manage} onClick={() => mission.current?.showModal()}>
           Request drone mission
         </button>
         <dialog ref={mission} aria-labelledby="mission-title">
           <h3 id="mission-title">Request drone mission for #{c.id}?</h3>
           <p>
-            This adds a mock request to the timeline. No drone will be
-            dispatched.
+            Authorize automatic takeoff, flight to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing. Confirm the route is clear and supervision is in place.
           </p>
           <form method="dialog" className="inline">
             <button className="light" autoFocus>

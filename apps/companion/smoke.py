@@ -40,24 +40,43 @@ def main(clock):
         uart.seek(0)
         uart.truncate()
         ground.datagram_received(frame, None)
-        assert ground.latest == {"percent": max(0, percent), "currentMa": max(0, current * 10)}
+        assert ground.latest == {"voltageMv": None, "percent": max(0, percent), "currentMa": max(0, current * 10)}
     pi.receive(b"", 6)
     assert not pi.samples and not uart.getvalue()
     for missed in range(1, 6):
         clock.return_value = 1 + missed
         ground.datagram_received(frame, None)
-        assert ground.latest == {"percent": 0, "currentMa": 0}
+        assert ground.latest == {"voltageMv": None, "percent": 0, "currentMa": 0}
     clock.return_value = 7
     for bad in (sample(80, 1, system=2), frame[:-1], frame[:-1] + bytes([frame[-1] ^ 1])):
         ground.datagram_received(bad, None)
     assert ground.latest is None
     assert ground.service == {"online": True, "version": None}
+    link = mav.MAVLink(None, srcSystem=1, srcComponent=1)
+    status = link.sys_status_encode(0, 0, 0, 130, 15480, 1000, 70, 0, 0, 0, 0, 0, 0).pack(link)
+    direct = Companion()
+    direct.datagram_received(status, None)
+    assert direct.latest["voltageMv"] == 15480
+    cells = link.battery_status_encode(0, 0, 0, 32767, [3900] * 4 + [65535] * 6,
+                                       30, -1, -1, 70)
+    direct.datagram_received(cells.pack(link), None)
+    assert direct.latest["voltageMv"] == 15600
+    pi.receive(status, 7)
+    assert pi.state()["battery_received"]
+    ground.datagram_received(uart.getvalue(), None)
+    assert ground.latest == {"voltageMv": 15480, "percent": 70, "currentMa": 10000}
+    uart.seek(0)
+    uart.truncate()
+    pi.receive(sample(42, 30) + status, 8)
+    ground.datagram_received(uart.getvalue(), None)
+    assert ground.latest == {"voltageMv": 15480, "percent": 42, "currentMa": 300}
+
     def gps(fix, lat=465123456, system=1):
         link = mav.MAVLink(None, srcSystem=system, srcComponent=1)
         return link.gps_raw_int_encode(100, fix, lat, -1201234567, 0, 0, 0, 0, 0, 10).pack(link)
 
     ground.datagram_received(sample(42, 30) + gps(3), None)
-    assert ground.latest == {"percent": 42, "currentMa": 300}
+    assert ground.latest == {"voltageMv": 15480, "percent": 42, "currentMa": 300}
     assert ground.position == {"latitude": 46.5123456, "longitude": -120.1234567}
     ground.datagram_received(gps(1), None)
     assert ground.position is None and ground.latest
@@ -67,6 +86,7 @@ def main(clock):
     clock.return_value = 13
     ground.datagram_received(sample(0, 0), None)
     assert ground.position is None and ground.latest["percent"] == 0
+    assert ground.latest["voltageMv"] is None
     assert not ground.service["online"]  # Direct PX4 data does not prove Pi presence.
     pi.version = "v1.2.3"
     source = mav.MAVLink(None, srcSystem=1, srcComponent=1)

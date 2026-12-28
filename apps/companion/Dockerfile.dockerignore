@@ -3,3 +3,6 @@
 !apps/companion/requirements.txt
 !packages/telemetry/battery.py
 !packages/telemetry/host_metrics.py
+!packages/telemetry/flight.py
+!apps/companion/observer.py
+!apps/companion/recorder.py

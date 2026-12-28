@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from battery import decode, decode_metrics, mav, service_version
+from battery import decode, decode_metrics, mav, pack_voltage, service_version
 
 log = logging.getLogger(__name__)
 
@@ -27,9 +27,11 @@ class Companion(asyncio.DatagramProtocol):
         # Hold each field through five missed 1 Hz samples. GPS and presence
         # have independent expiry, and a valid zero is a real measurement.
         values = {}
-        for field in ("percent", "currentMa"):
+        for field in ("percent", "currentMa", "voltageMv"):
             value = self.fresh(("companion", field), 6)
             values[field] = self.fresh(("battery", field), 6) if value is None else value
+        if values["voltageMv"] is None:
+            values["voltageMv"] = self.fresh(("system", "voltageMv"), 6)
         return values if any(v is not None for v in values.values()) else None
 
     @property
@@ -52,7 +54,16 @@ class Companion(asyncio.DatagramProtocol):
             if value is not None:
                 self.record((source, field), value)
 
+    def connection_made(self, transport):
+        self.transport = transport
+        self.sender = mav.MAVLink(None, srcSystem=254, srcComponent=190)
+
+    def send(self, message):
+        self.transport.sendto(message.pack(self.sender), self.router)
+        self.sender.seq = (self.sender.seq + 1) % 256
+
     def datagram_received(self, packet, addr):
+        self.router = addr
         received = time.time_ns() // 1_000_000
         # mavp2p emits complete frames. Discard partial frames at datagram boundaries.
         parser = mav.MAVLink(None)
@@ -61,6 +72,10 @@ class Companion(asyncio.DatagramProtocol):
             if msg.get_srcSystem() != self.system:
                 continue
             if msg.get_srcComponent() != mav.MAV_COMP_ID_AUTOPILOT1:
+                if msg.get_srcComponent() == mav.MAV_COMP_ID_ONBOARD_COMPUTER and msg.get_type() == "TUNNEL":
+                    data = bytes(msg.payload[:msg.payload_length])
+                    if data.startswith(b"ASR1") and len(data) == 20:
+                        self.record("ready", data[4:])
                 sample = decode_metrics(msg, self.system)
                 if sample is not None:
                     if sample["sent_at_ms"] != self.fresh("metrics_stamp", 30):
@@ -79,9 +94,14 @@ class Companion(asyncio.DatagramProtocol):
                 continue
             if msg.get_type() == "BATTERY_STATUS" and msg.id == 0:
                 self.battery("battery", {
+                    "voltageMv": pack_voltage(msg),
                     "percent": msg.battery_remaining if 0 <= msg.battery_remaining <= 100 else None,
                     "currentMa": msg.current_battery * 10 if msg.current_battery >= 0 else None,
                 })
+            elif msg.get_type() == "SYS_STATUS":
+                voltage = pack_voltage(msg)
+                if voltage is not None:
+                    self.record(("system", "voltageMv"), voltage)
             elif msg.get_type() == "GPS_RAW_INT":
                 # A fresh estimate can outlive the GPS fix. Require satellite data.
                 if (2 <= msg.fix_type <= 6 and abs(msg.lat) <= 900000000

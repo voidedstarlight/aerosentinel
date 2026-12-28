@@ -207,3 +207,25 @@ BEGIN
 END $$;
 
 ALTER TABLE nodes ADD COLUMN IF NOT EXISTS health_until timestamptz;
+
+CREATE TABLE IF NOT EXISTS missions (
+  mission_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  incident_id integer NOT NULL REFERENCES incidents,
+  observation_version integer NOT NULL,
+  sensor_id text NOT NULL, latitude double precision NOT NULL, longitude double precision NOT NULL,
+  station text NOT NULL, requested_at timestamptz NOT NULL DEFAULT now(),
+  state text NOT NULL DEFAULT 'requested',
+  evidence_version integer,
+  FOREIGN KEY (incident_id, observation_version) REFERENCES observations
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_active_mission ON missions ((true))
+  WHERE state IN ('requested','preparing','unconfirmed','flying');
+
+-- One onboard recorder for the single-aircraft mission service.
+CREATE TABLE IF NOT EXISTS companion_access (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  enrollment_hash text, enrollment_expires timestamptz,
+  password_hash text, generation uuid
+);
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS upload_hash text,
+  ADD COLUMN IF NOT EXISTS recorder_generation uuid;

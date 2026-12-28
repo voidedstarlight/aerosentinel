@@ -19,7 +19,13 @@ dest=${!#}
 url=${@: -3:1}
 echo "$url" >> requests
 case "$url" in
- */mqtt-ca.crt) echo ca >"$dest" ;;
+ */mqtt-ca.crt)
+    [[ " $* " == *" --pinnedpubkey sha256//"* ]] || exit 1
+    if [[ ${BAD_PIN:-} ]]; then exit 90; fi
+    echo ca >"$dest" ;;
+ */api/companion-enroll)
+    [[ " $* " == *" --cacert "*"/ground-ca.crt --pinnedpubkey sha256//"* ]] || exit 1
+    printf '{"password":"%064d"}' 1 > "$dest" ;;
  */api/*) printf '{"username":"station-1","device_id":"East sensor","zone_id":"East yard","port":8883,"password":"%064d"}' 1 > "$dest" ;;
  *) cp "$fixtures/${url##*/}" "$dest"
     if [[ ${CORRUPT:-} && $url == *.tar.gz ]]; then echo bad >> "$dest"; fi ;;
@@ -48,11 +54,7 @@ token=$(printf '%043d=.%064d' 0 1)
 for app in manager sensor ground companion; do
   mkdir "$tmp/$app"
   cd "$tmp/$app"
-  if [[ $app == companion ]]; then
-    bash "$fixtures/install-companion.sh" </dev/null
-  else
-    printf 'localhost\n%s\n115200\n' "$token" | bash "$fixtures/install-$app.sh"
-  fi
+  printf 'localhost\n%s\n115200\n' "$token" | bash "$fixtures/install-$app.sh"
   test -s .env
   compose_args='compose --env-file defaults.env --env-file .env --env-file release.env -f compose.yaml'
   (cd "$tmp" && "./$app/start.sh" && "./$app/stop.sh")
@@ -61,7 +63,18 @@ for app in manager sensor ground companion; do
   if [[ $app == companion ]]; then
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
     grep -q '^COMPANION_IMAGE=ghcr.io/.*/aerosentinel-companion:v' release.env
-    if grep -q '/api/' requests; then exit 1; fi
+    grep -Fxq 'MANAGER_URL=https://localhost:1833' .env
+    grep -Fxq 'COMPOSE_PROFILES=loiter' .env
+    grep -Eq '^COMPANION_PASSWORD=[a-f0-9]{64}$' .env
+    grep -Fxq 'ca' ground-ca.crt
+    grep -Fxq 'https://localhost:1833/api/companion-enroll' requests
+    cp .env enrolled
+    if BAD_PIN=1 ./install.sh localhost "$token"; then exit 1; fi
+    cmp .env enrolled
+    test "$(grep -c '/api/companion-enroll' requests)" = 1
+    ./install.sh localhost "$token"
+    test "$(grep -c '^COMPANION_PASSWORD=' .env)" = 1
+    grep -Fxq 'SITE_SETTING=keep' .env
     ./update.sh companion-v1.2.3
     grep -q '/download/companion-v1.2.3/' requests
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env

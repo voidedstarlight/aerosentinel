@@ -8,17 +8,24 @@ type Station = {
   online: boolean;
   enrollment_expires: string | null;
 };
-type Registration = { bundle: string; expires: string; id: string };
+type Registration = {
+  companion: boolean;
+  bundle: string;
+  expires: string;
+  id: string;
+};
 
 export function GroundStations({ user }: { user: Account }) {
   const [status, setStatus] = useState<{
     connected: boolean;
     stations: Station[];
+    recorder: Pick<Station, "enrolled" | "enrollment_expires"> | null;
   }>();
   const [revision, refresh] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [companion, setCompanion] = useState(false);
   const [id, setId] = useState("");
   const [token, setToken] = useState<Registration>();
   const [finished, setFinished] = useState(false);
@@ -43,11 +50,13 @@ export function GroundStations({ user }: { user: Account }) {
         // Consumption, revocation and replacement invalidate the displayed secret.
         setToken((current) =>
           current &&
-          result.stations.some(
-            (s: Station) =>
-              s.station_id === current.id &&
-              s.enrollment_expires === current.expires,
-          )
+          (current.companion
+            ? result.recorder?.enrollment_expires === current.expires
+            : result.stations.some(
+                (s: Station) =>
+                  s.station_id === current.id &&
+                  s.enrollment_expires === current.expires,
+              ))
             ? current
             : undefined,
         );
@@ -72,7 +81,8 @@ export function GroundStations({ user }: { user: Account }) {
     return () => clearTimeout(timer);
   }, [token]);
 
-  function open(station = "") {
+  function open(station = "", recorder = false) {
+    setCompanion(recorder);
     setFinished(false);
     setId(station);
     setCopied(false);
@@ -80,8 +90,11 @@ export function GroundStations({ user }: { user: Account }) {
     dialog.current?.showModal();
   }
 
-  const existing = status?.stations.find((s) => s.station_id === id);
-  const pending = (s: Station) =>
+  const installer = companion ? "install-companion.sh" : "install-ground.sh";
+  const existing = companion
+    ? status?.recorder
+    : status?.stations.find((s) => s.station_id === id);
+  const pending = (s: Pick<Station, "enrollment_expires">) =>
     !!s.enrollment_expires && Date.parse(s.enrollment_expires) > Date.now();
 
   return (
@@ -92,11 +105,13 @@ export function GroundStations({ user }: { user: Account }) {
           {status?.stations.map((s) => (
             <div className="action" key={s.station_id}>
               <strong>{s.station_id}</strong>
-              {s.enrolled
-                ? <Connectivity online={s.online} />
-                : pending(s)
-                  ? "Awaiting registration"
-                  : "Not registered"}
+              {s.enrolled ? (
+                <Connectivity online={s.online} />
+              ) : pending(s) ? (
+                "Awaiting registration"
+              ) : (
+                "Not registered"
+              )}
               <button disabled={busy} onClick={() => open(s.station_id)}>
                 {pending(s) ? "Replace token" : "Generate token"}
               </button>
@@ -136,6 +151,39 @@ export function GroundStations({ user }: { user: Account }) {
           <button disabled={busy} onClick={() => open()}>
             Register a ground station
           </button>
+          <div className="action">
+            <button disabled={busy} onClick={() => open("", true)}>
+              {status?.recorder?.enrolled
+                ? "Re-register companion"
+                : "Register companion"}
+            </button>
+            {user.role === "administrator" && status?.recorder && (
+              <button
+                className="danger"
+                disabled={busy}
+                onClick={async () => {
+                  if (
+                    !confirm(
+                      "Revoke companion uploads and any unused registration token?",
+                    )
+                  )
+                    return;
+                  setBusy(true);
+                  setError("");
+                  try {
+                    await api("companion/revoke", {});
+                    refresh((n) => n + 1);
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Revoke companion
+              </button>
+            )}
+          </div>
           {error && !dialog.current?.open && <p role="alert">{error}</p>}
           <dialog
             ref={dialog}
@@ -149,25 +197,34 @@ export function GroundStations({ user }: { user: Account }) {
               setError("");
             }}
           >
-            <h2 id="station-title">Register a ground station</h2>
+            <h2 id="station-title">
+              {companion ? "Register companion" : "Register a ground station"}
+            </h2>
             {finished && !token ? (
               <p role="status">
                 {existing?.enrolled && !existing.enrollment_expires
-                  ? "Station registered. Start the ground service to connect."
+                  ? companion
+                    ? "Companion registered."
+                    : "Station registered. Start the ground service to connect."
                   : "This token is no longer available. Close this window to generate another."}
               </p>
             ) : token ? (
               <>
                 <p>
                   Download{" "}
-                  <a href="https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ground.sh">
-                    install-ground.sh
+                  <a
+                    href={
+                      "https://github.com/voidedstarlight/aerosentinel/releases/latest/download/" +
+                      installer
+                    }
+                  >
+                    {installer}
                   </a>{" "}
-                  and run <code>bash install-ground.sh</code> on{" "}
-                  <strong>{token.id}</strong>. For an existing installation, run{" "}
-                  <code>./install.sh</code> instead. Enter{" "}
-                  <code>{location.hostname}</code> as the manager address, then
-                  paste the entire token.
+                  and run <code>bash {installer}</code> on{" "}
+                  <strong>{companion ? "the Raspberry Pi" : token.id}</strong>.
+                  For an existing installation, run <code>./install.sh</code>{" "}
+                  instead. Enter <code>{location.hostname}</code> as the manager
+                  address, then paste the entire token.
                 </p>
                 <label htmlFor="ground-token">Registration token</label>
                 <div className="token-row">
@@ -204,12 +261,14 @@ export function GroundStations({ user }: { user: Account }) {
                   setBusy(true);
                   setError("");
                   try {
-                    const result = await api("ground-stations", {
-                      station_id: id,
-                    });
+                    const result = companion
+                      ? await api("companion/register", {})
+                      : await api("ground-stations", {
+                          station_id: id,
+                        });
                     setCopied(false);
                     setFinished(true);
-                    setToken({ ...result, id });
+                    setToken({ ...result, id, companion });
                     refresh((n) => n + 1);
                   } catch (e) {
                     setError((e as Error).message);
@@ -218,33 +277,43 @@ export function GroundStations({ user }: { user: Account }) {
                   }
                 }}
               >
-                <label>
-                  Station ID
-                  <input
-                    required
-                    maxLength={64}
-                    pattern="[A-Za-z0-9_\-]{1,64}"
-                    value={id}
-                    disabled={busy}
-                    onChange={(e) => setId(e.target.value)}
-                  />
-                </label>
-                <p>
-                  Use letters, numbers, underscores or hyphens. Tokens work once
-                  and expire after 15 minutes.
-                </p>
-                <p>
-                  Only one ground station can connect at a time. Disconnect the
-                  current station before starting another.
-                </p>
-                {existing && pending(existing) && (
-                  <p>This replaces the unused token for {id}.</p>
-                )}
-                {existing?.enrolled && (
+                {companion ? (
                   <p>
-                    Using this token will replace the station’s current
+                    Use the one-time token within 15 minutes. Enrolling a new
+                    recorder replaces the previous companion’s upload
                     credentials.
                   </p>
+                ) : (
+                  <>
+                    <label>
+                      Station ID
+                      <input
+                        required
+                        maxLength={64}
+                        pattern="[A-Za-z0-9_\-]{1,64}"
+                        value={id}
+                        disabled={busy}
+                        onChange={(e) => setId(e.target.value)}
+                      />
+                    </label>
+                    <p>
+                      Use letters, numbers, underscores or hyphens. Tokens work
+                      once and expire after 15 minutes.
+                    </p>
+                    <p>
+                      Only one ground station can connect at a time. Disconnect
+                      the current station before starting another.
+                    </p>
+                    {existing && pending(existing) && (
+                      <p>This replaces the unused token for {id}.</p>
+                    )}
+                    {existing?.enrolled && (
+                      <p>
+                        Using this token will replace the station’s current
+                        credentials.
+                      </p>
+                    )}
+                  </>
                 )}
               </form>
             )}

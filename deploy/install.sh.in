@@ -15,7 +15,7 @@ for file in .env certs broker-certs ground-ca.crt; do
 done
 existing=false
 if [[ -f .env ]]; then
-  if [[ $app == manager || $app == companion ]]; then
+  if [[ $app == manager ]]; then
     echo "Already installed. Use ./update.sh to update."
     exit 0
   fi
@@ -27,13 +27,9 @@ if [[ $app == sensor && $# != 2 ]]; then
   host=
   bundle=
 fi
-if [[ $app == companion ]]; then
-  (( $# == 0 )) || fail "Usage: bash install-companion.sh"
-else
-  if [[ -z $host ]]; then read -rp "Manager server IP or hostname: " host; fi
-  [[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
-fi
-if [[ $app != manager && $app != companion && -z $bundle ]]; then
+if [[ -z $host ]]; then read -rp "Manager server IP or hostname: " host; fi
+[[ $host =~ ^[a-zA-Z0-9.:_-]+$ ]] || fail "Invalid manager host"
+if [[ $app != manager && -z $bundle ]]; then
   read -rsp "Registration token: " bundle
   printf '\n'
 fi
@@ -73,14 +69,15 @@ if [[ $app == manager ]]; then
     openssl verify -purpose sslserver -CAfile "$stage/site-ca.crt" "${verify[@]}" "$server"
     cat "$stage/site-ca.crt" >> "$stage/certs/ca.crt"
   fi
-elif [[ $app == companion ]]; then
-  echo "SERIAL_DEVICE=/dev/ttyAMA0" > "$envfile"
 else
   command -v python3 >/dev/null || fail "Python 3 is required for enrollment"
   url="https://$host:1833"
   if [[ $host == *:* ]]; then url="https://[$host]:1833"; fi
   if $existing; then
     sed -E '/^(MANAGER_HOST|WHIP_URL|MEDIA_PUBLISH_USERNAME|MEDIA_PUBLISH_PASSWORD|DEVICE_ID|ZONE_ID|MQTT_HOST|MQTT_PORT|MQTT_PASSWORD)=/d' .env > "$envfile"
+  fi
+  if [[ $app == companion ]]; then
+    sed -i -E '/^(MANAGER_URL|LOITER_TOKEN|COMPANION_PASSWORD)=/d' "$envfile"
   fi
   if [[ $app == ground ]]; then
     baud=$(sed -n 's/^RADIO_BAUD=//p' "$envfile" | tail -1)
@@ -125,6 +122,22 @@ def discover(kind, directory, pattern):
 if app == "ground":
     discover("RADIO", "/dev/serial/by-id", r"^usb-FTDI_FT231X_USB_UART_[A-Za-z0-9]+-if00-port0$")
     discover("VIDEO", "/dev/v4l/by-id", r"^usb-MACROSILICON_.*-video-index0$")
+elif app == "companion":
+    for key, default in (("SERIAL_DEVICE","/dev/ttyAMA0"),("LOITER_DEVICE","/dev/video0")):
+        raw = settings.get(key, os.environ.get(key, default))
+        path = Path(raw.strip("'\""))
+        if not re.fullmatch(r"/[A-Za-z0-9_.:/+-]+", str(path)):
+            raise SystemExit("Invalid device path")
+        updates[key] = path
+        if path.is_char_device():
+            updates["SERIAL_GID" if key=="SERIAL_DEVICE" else "VIDEO_GID"] = path.stat().st_gid
+    profiles = settings.get("COMPOSE_PROFILES","").strip("'\"").split(",")
+    if "loiter" not in profiles:
+        updates["COMPOSE_PROFILES"] = ",".join(filter(None, profiles + ["loiter"]))
+        if "COMPOSE_PROFILES" in settings:
+            env.write_text("".join(line for line in env.read_text().splitlines(True)
+                                   if not line.startswith("COMPOSE_PROFILES=")))
+            del settings["COMPOSE_PROFILES"]
 else:
     camera = next((p for p in sorted(Path("/dev/v4l/by-id").glob("*"))
                    if re.fullmatch(r"usb-GroupGets_PureThermal_.*-video-index0", p.name)
@@ -145,6 +158,8 @@ HARDWARE
   echo "MANAGER_HOST=$host" >> "$envfile"
   if [[ $app == ground ]]; then
     printf 'WHIP_URL=pending\nMEDIA_PUBLISH_PASSWORD=pending\n' >> "$envfile"
+  elif [[ $app == companion ]]; then
+    echo "MANAGER_URL=$url" >> "$envfile"
   else
     printf 'MQTT_HOST=%s\nMQTT_PASSWORD=pending\n' "$host" >> "$envfile"
   fi
@@ -152,17 +167,28 @@ fi
 images=$("${compose[@]}" config --images)
 grep -Fxq "$image" <<< "$images" || fail "Pinned image missing"
 if ! $existing; then "${compose[@]}" pull; fi
-if [[ $app != manager && $app != companion ]]; then
+if [[ $app != manager ]]; then
   pin=${bundle%%.*}
   token=${bundle#*.}
   [[ $pin =~ ^[A-Za-z0-9+/]{43}=$ && $token =~ ^[a-f0-9]{64}$ ]] || fail "Invalid enrollment bundle"
 fi
-if [[ $app == ground ]]; then
+if [[ $app == ground || $app == companion ]]; then
   curl -fsSk --pinnedpubkey "sha256//$pin" "$url/mqtt-ca.crt" -o "$stage/ground-ca.crt"
   chmod 644 "$stage/ground-ca.crt"
   printf '{"token":"%s"}' "$token" | curl -fsS --cacert "$stage/ground-ca.crt" \
     --pinnedpubkey "sha256//$pin" -H 'Content-Type: application/json' -H 'X-AeroSentinel: 1' \
-    --data-binary @- "$url/api/ground-enroll" -o "$stage/response.json"
+    --data-binary @- "$url/api/$app-enroll" -o "$stage/response.json"
+fi
+if [[ $app == companion ]]; then
+  python3 - "$stage/response.json" >> "$envfile" <<'PYTHON'
+import json, re, sys
+with open(sys.argv[1]) as response:
+    password = json.load(response)["password"]
+if not re.fullmatch(r"[0-9a-f]{64}", password):
+    raise ValueError("Invalid companion credentials")
+print("COMPANION_PASSWORD=" + password)
+PYTHON
+elif [[ $app == ground ]]; then
   sed -i '/^MEDIA_PUBLISH_PASSWORD=pending$/d; /^WHIP_URL=pending$/d' "$envfile"
   python3 - "$stage/response.json" "$url" >> "$envfile" <<'PYTHON'
 import json, re, sys
@@ -219,7 +245,7 @@ backup=$(mktemp -d "$PWD/.previous.XXXXXXXX")
 if $existing; then cp .env "$backup/"; fi
 if [[ -d $stage/broker-certs ]]; then install_certs broker-certs 1883; fi
 if [[ -d $stage/certs ]]; then install_certs certs 1000; fi
-if [[ $app == ground ]]; then
+if [[ $app == ground || $app == companion ]]; then
   if [[ -f ground-ca.crt ]]; then cp ground-ca.crt "$backup/"; fi
   mv -T "$stage/ground-ca.crt" ground-ca.crt
 fi

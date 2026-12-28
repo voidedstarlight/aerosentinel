@@ -4,6 +4,7 @@ services:
     image: ${COMPANION_IMAGE:?Load release.env}
     restart: unless-stopped
     network_mode: none
+    volumes: ["loiter:/loiter"]
     group_add: ["${SERIAL_GID}"]
     devices:
       - "${SERIAL_DEVICE}:/dev/ttyAMA0:rw"
@@ -11,3 +12,19 @@ services:
       COMPANION_VERSION: ${COMPANION_VERSION:-local}
       SERIAL_BAUD: ${SERIAL_BAUD}
       MAV_SYSTEM: ${MAV_SYSTEM}
+      LOITER_DIR: /loiter
+  recorder:
+    profiles: [loiter]
+    image: ${COMPANION_IMAGE:?Load release.env}
+    restart: unless-stopped
+    command: ["python", "-u", "recorder.py"]
+    group_add: ["${VIDEO_GID:-44}"]
+    devices: ["${LOITER_DEVICE:-/dev/video0}:/dev/video0:rw"]
+    volumes:
+      - loiter:/loiter
+      - ./ground-ca.crt:/certs/ca.crt:ro
+    environment:
+      MANAGER_URL: ${MANAGER_URL:-}
+      COMPANION_PASSWORD: ${COMPANION_PASSWORD:-}
+volumes:
+  loiter:

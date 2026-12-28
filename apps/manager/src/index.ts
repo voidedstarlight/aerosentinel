@@ -1,3 +1,4 @@
+import {missionOverview,flightStatus,updateFlight} from "./missions";
 import { DroneMetrics, companionMetrics, hostMetrics } from "./droneMetrics";
 import { recordingRoutes } from "./recordings";
 import { incidentRoutes } from "./incidents";
@@ -112,8 +113,11 @@ async function start() {
       [
         "/api/login",
         "/api/recordings",
+        "/api/loiter/:mission",
         "/api/enroll",
         "/api/ground-enroll",
+        "/api/companion-enroll",
+        "/api/loiter/:mission/authorize",
         "/api/ground/socket",
       ].includes(req.routeOptions.url)
     )
@@ -329,6 +333,7 @@ async function start() {
   });
   type FeedStatus = "off" | "starting" | "live" | "interrupted";
   const batterySchema = z.object({
+    voltageMv: z.number().int().positive().max(14 * 65534).nullish(),
     percent: z.number().int().min(0).max(100).nullable(),
     currentMa: z.number().int().nonnegative().nullable(),
   });
@@ -344,6 +349,7 @@ async function start() {
     position: z.infer<typeof positionSchema> | null;
     groundVersion: string | null;
     companion: z.infer<typeof companionSchema> | null;
+    missions?: boolean;
     telemetryAt: number;
   };
   const droneMetrics = new DroneMetrics();
@@ -395,7 +401,7 @@ async function start() {
   app.get("/api/drone/battery", async () => ({ battery: telemetry().battery }));
   app.get("/api/drone/telemetry", async (_, reply) => {
     reply.header("Cache-Control", "no-store");
-    return telemetry();
+    return {...telemetry(), ...await missionOverview()};
   });
   async function listGroundStations(user: User) {
     if (user.role === "reviewer") return [];
@@ -411,6 +417,9 @@ async function start() {
     const stations = await listGroundStations(req.user);
     return {
       connected: !!feed,
+      recorder: req.user.role === "reviewer" ? null : (await db.query(
+        "SELECT password_hash IS NOT NULL AS enrolled,enrollment_expires FROM companion_access"
+      )).rows[0] ?? null,
       stations: stations.map((row) => ({
         ...row,
         online: telemetry().ground.online && feed?.station === "station-" + row.station_id,
@@ -570,6 +579,8 @@ async function start() {
             status: z.enum(["off", "starting", "live", "interrupted"]),
             battery: batterySchema.nullish(),
             position: positionSchema.nullish(),
+            missions: z.boolean().optional(),
+            flight: flightStatus.optional(),
             groundVersion: serviceVersion.optional(),
             companion: companionSchema.optional(),
             groundMetrics: hostMetrics.optional(),
@@ -583,6 +594,8 @@ async function start() {
         entry.groundVersion = report.data.groundVersion ?? null;
         entry.companion = report.data.companion ?? null;
         entry.telemetryAt = received;
+        entry.missions = report.data.missions;
+        if (report.data.flight) updateFlight(station,report.data.flight).catch(e=>app.log.error(e));
         droneMetrics.record(report.data.groundMetrics, report.data.companionMetrics, received);
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;
@@ -620,7 +633,7 @@ async function start() {
     return {};
   });
   mediaAccess(app, broker, (station) => feed?.station === station);
-  incidentRoutes(app);
+  incidentRoutes(app, () => feed?.missions && telemetry().ground.online && feed.socket.readyState===1 ? feed : undefined);
   recordingRoutes(app);
   groundAccess(app, pin, groundPath);
   await app.listen({ host: "0.0.0.0", port: 1831 });

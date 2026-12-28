@@ -26,9 +26,7 @@ and a deleted sensor. Reload after edits and confirm a second session sees them.
   revoked access from deletion and verify state after reload.
 - [ ] **Aircraft and missions.** Expose station and companion connectivity,
   network, versions, warnings and GPS.
-  Derive registration, standby and active mission views from server state.
-  Replace the preview toggle and fixed incident #85 with the actual mission,
-  linked incident, takeoff time and elapsed time. Use fresh GPS for map pins.
+  Show actual takeoff time and elapsed time. Use fresh GPS for map pins.
 - [ ] **Flight history.** Persist takeoff, landing and incident references.
   Derive durations and serve recent and full history from the same records.
 - [ ] **Live video.** Add frame freshness detection to `SensorCameras.tsx`
@@ -36,7 +34,7 @@ and a deleted sensor. Reload after edits and confirm a second session sees them.
   a valid lease and a healthy operator link. Show override availability only
   with verified controller state and operator permission. Show recording
   notices from actual recorder state.
-- [ ] **Incident recordings.** Add drone loiter and FPV playback and
+- [ ] **Incident recordings.** Add drone FPV playback and
   authorized recording exports. Use media duration and seeking.
   Distinguish missing, stale and incomplete recordings. Test expired access.
 - [ ] **Reports.** Store versioned reports linked to incidents. Expand and

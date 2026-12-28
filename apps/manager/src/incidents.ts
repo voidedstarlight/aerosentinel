@@ -1,3 +1,4 @@
+import { requestFlight } from "./missions";
 import { severities } from "./assessment";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -7,7 +8,11 @@ import { broadcast } from "./notifications";
 export const incidentId = z.coerce.number().int().positive().max(2147483647);
 const params = z.object({ id: incidentId });
 
-export function incidentRoutes(app: FastifyInstance) {
+export function incidentRoutes(
+  app: FastifyInstance,
+  station?: () =>
+    { station: string; socket: { send(data: string): void } } | undefined,
+) {
   app.get("/api/incidents/:id", async (req, res) => {
     const { id } = params.parse(req.params);
     const { rows } = await db.query(
@@ -60,15 +65,26 @@ export function incidentRoutes(app: FastifyInstance) {
 
   app.post("/api/incidents/:id/mission-request", async (req, res) => {
     const { id } = params.parse(req.params);
-    const result = await db.query(
-      `INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key)
-       SELECT id,'mission.requested',now(),$2,gen_random_uuid()::text FROM incidents
-       WHERE id=$1 AND observation->>'mock' IS DISTINCT FROM 'true'`,
-      [id, req.user.username],
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Operator access required" });
+    const incident = await db.query(
+      "SELECT id FROM incidents WHERE id=$1 AND status<>'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'",
+      [id],
     );
-    if (!result.rowCount)
-      return res.code(404).send({ error: "Incident not found" });
-    broadcast("incidents", "Mock drone mission requested for #" + id, id);
+    if (!incident.rowCount)
+      return res.code(404).send({ error: "Open incident not found" });
+    const link = station?.();
+    if (!link)
+      return res.code(503).send({ error: "Mission service unavailable" });
+    const mission = await requestFlight(id, req.user.username, link.station);
+    if (!mission)
+      return res
+        .code(409)
+        .send({
+          error: "Mission already active or latest sensor location unavailable",
+        });
+    link.socket.send(JSON.stringify({ mission }));
+    broadcast("incidents", "Drone mission requested for #" + id, id);
     return { ok: true };
   });
 

@@ -5,27 +5,44 @@ from pymavlink.dialects.v20 import common as mav
 
 COMPONENT = mav.MAV_COMP_ID_ONBOARD_COMPUTER
 # Private TUNNEL payload, versioned magic, percent and centiamps (-1 unknown).
-WIRE = struct.Struct("<4sbh")
-MAGIC = b"ASB1"
+LEGACY = struct.Struct("<4sbh")
+WIRE = struct.Struct("<4sbhI")  # ASB2 adds total pack millivolts, zero if unknown.
+
+
+def pack_voltage(sample):
+    if sample.get_type() == "SYS_STATUS":
+        return sample.voltage_battery if 0 < sample.voltage_battery < 65535 else None
+    # MAVLink packs either a total or individual cells into the same array.
+    cells = [v for v in sample.voltages if 0 < v < 65535]
+    cells.extend(v for v in sample.voltages_ext if 0 < v < 65535)
+    return sum(cells) or None
 
 
 def encode(sample):
     percent = sample.battery_remaining
     current = sample.current_battery
-    payload = WIRE.pack(MAGIC, percent if 0 <= percent <= 100 else -1,
-                        current if current >= 0 else -1)
+    payload = WIRE.pack(b"ASB2", percent if 0 <= percent <= 100 else -1,
+                        current if current >= 0 else -1, pack_voltage(sample) or 0)
     return mav.MAVLink_tunnel_message(0, 0, 0, len(payload), payload.ljust(128, b"\0"))
 
 
 def decode(msg, system):
     if (msg.get_type() != "TUNNEL" or msg.get_srcSystem() != system
             or msg.get_srcComponent() != COMPONENT or msg.payload_type != 0
-            or msg.target_system or msg.target_component or msg.payload_length != WIRE.size):
+            or msg.target_system or msg.target_component):
         return None
-    magic, percent, current = WIRE.unpack(bytes(msg.payload[:WIRE.size]))
-    if magic != MAGIC or not -1 <= percent <= 100 or current < -1:
+    data = bytes(msg.payload[:msg.payload_length])
+    if len(data) == WIRE.size and data.startswith(b"ASB2"):
+        _, percent, current, voltage = WIRE.unpack(data)
+    elif len(data) == LEGACY.size and data.startswith(b"ASB1"):
+        _, percent, current = LEGACY.unpack(data)
+        voltage = 0
+    else:
         return None
-    return {"percent": None if percent == -1 else percent,
+    if not -1 <= percent <= 100 or current < -1:
+        return None
+    return {"voltageMv": voltage or None,
+            "percent": None if percent == -1 else percent,
             "currentMa": None if current == -1 else current * 10}
 
 
