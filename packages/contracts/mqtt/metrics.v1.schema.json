@@ -21,6 +21,18 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
+    "temperature_c": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": -50,
+          "maximum": 150
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cpu_percent": {
       "type": "number",
       "minimum": 0,

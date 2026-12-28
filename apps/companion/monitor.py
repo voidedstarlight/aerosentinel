@@ -1,10 +1,12 @@
-"""Observe one PX4 vehicle. Only battery and service reports leave this process."""
+"""Observe one PX4 vehicle. Only battery, host metrics and service reports leave this process."""
 import logging
 import os
 import time
 
+import psutil
 import serial
-from battery import COMPONENT, encode, mav, service_report
+from host_metrics import companion_sample
+from battery import COMPONENT, encode, mav, metrics_report, service_report
 
 
 class Monitor:
@@ -14,6 +16,8 @@ class Monitor:
         self.link.robust_parsing = True
         self.samples = {}
         self.last_sent = self.last_status = -float("inf")
+        psutil.cpu_percent()
+        self.last_metrics = time.monotonic()
         self.version = os.getenv("COMPANION_VERSION") or "local"
 
     def receive(self, data, now):
@@ -36,6 +40,14 @@ class Monitor:
         if "HEARTBEAT" in self.samples and now - self.last_status >= 2:
             self.link.send(service_report(self.version))
             self.last_status = now
+
+        if "HEARTBEAT" in self.samples and now - self.last_metrics >= 10:
+            self.last_metrics = now
+            try:
+                data = companion_sample()
+                self.link.send(metrics_report(data, time.time_ns() // 1_000_000))
+            except OSError as error:
+                logging.warning("Host metrics unavailable: %s", error)
 
         # Coalesce bursts. Never retransmit an old sample or echo flight commands.
         if "BATTERY_STATUS" in self.samples and now - self.last_sent >= 1:

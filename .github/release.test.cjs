@@ -22,7 +22,7 @@ test("scoped releases and prereleases", () => {
 test("image inputs include shared code and exclude deployment templates", () => {
   const paths = require("./previous-image.cjs");
   assert.ok(paths("companion").includes("apps/companion"));
-  for (const app of ["companion", "ground"]) assert.ok(paths(app).includes("packages/telemetry"));
+  for (const app of ["companion", "ground", "sensor"]) assert.ok(paths(app).includes("packages/telemetry"));
   assert.ok(!paths("companion").includes("packages/media"));
   for (const app of ["sensor", "ground", "manager"]) {
     assert.ok(paths(app).includes("apps/" + app));

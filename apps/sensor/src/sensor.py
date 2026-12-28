@@ -18,6 +18,7 @@ import psutil
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
+from host_metrics import cpu_temperature
 from recording import Recordings
 from sources import installed_sources
 from streaming import Lease, Publisher
@@ -116,6 +117,7 @@ class Node:
         memory = psutil.virtual_memory()
         return {
             "device_id": self.config.device, "run_id": self.run_id,
+            "temperature_c": cpu_temperature(),
             "observed_at": timestamp(), "cpu_percent": psutil.cpu_percent(),
             "memory_used_bytes": memory.total - memory.available,
             "memory_available_bytes": memory.available,

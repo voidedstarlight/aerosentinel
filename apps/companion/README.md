@@ -1,6 +1,6 @@
 # MAVLink companion
 
-The Pi observes PX4 on a dedicated UART. It sends battery and service
+The Pi observes PX4 on a dedicated UART. It sends battery readings, host metrics and service
 version reports. It never requests streams, changes parameters, arms, or controls flight.
 Mode and system status are raw MAVLink values. The local journal logs state
 changes without coordinates.
@@ -51,15 +51,28 @@ come from release.env. A source checkout defaults to local.
 
 Ground prefers the Pi's battery report and falls back to PX4 BATTERY_STATUS
 for battery 0. GPS_RAW_INT comes directly from the Pixhawk over the same SiK
-link. A valid 2D or better GPS fix is required. Ground expires each source
-independently after three seconds. Stopping the Pi alone can leave both
+link. A valid 2D or better GPS fix is required. Ground expires position after three seconds and each battery field after
+six seconds, allowing five missed one-second updates. Stopping the Pi alone can leave both
 readings available through PX4.
 
 With FPV on or off, check ground logs for incoming telemetry. The authenticated
 status WebSocket reports charge, milliamps and position to the manager.
 Check /drone and the main map while signed in. Zero charge and current are valid.
-USB-only power can give unknown readings. The manager drops a silent station's
-readings after 3.5 seconds. See [QGroundControl setup](../../README.md#qgroundcontrol-and-sik-telemetry).
+USB-only power can give unknown readings. For a silent station, the manager expires position after 3.5 seconds
+and battery data after six seconds. See [QGroundControl setup](../../README.md#qgroundcontrol-and-sik-telemetry).
+
+## Host metrics
+
+While receiving Pixhawk heartbeats, the Pi sends an ASM1 TUNNEL every
+10 seconds. The payload includes Unix time in milliseconds, CPU usage and
+temperature, memory, logical CPU count, load averages, host uptime and free
+space on STORAGE_PATH (default /). To monitor an external disk in Docker,
+mount it and set STORAGE_PATH to the path inside the container.
+
+Ground timestamps receipt and forwards the sample to the manager. Keep all
+three clocks synchronized with NTP before flight. On the Pi, run
+`sudo timedatectl set-ntp true` and check `timedatectl status` for synchronization.
+Clock drift during disconnected flights affects one-way latency estimates.
 
 ## Local smoke test
 

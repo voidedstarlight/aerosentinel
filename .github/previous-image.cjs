@@ -20,7 +20,7 @@ function paths(app) {
           "apps/sensor/package.json",
         ]
       : app === "companion" ? ["packages/telemetry"]
-      : app === "ground" ? ["packages/media", "packages/telemetry"] : ["packages/media"]),
+      : ["packages/media", "packages/telemetry"]),
   ];
 }
 module.exports = paths;

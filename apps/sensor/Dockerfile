@@ -14,6 +14,7 @@ COPY --from=wheels --chown=1000:1000 /data /data
 COPY apps/sensor/package.json ./
 COPY apps/sensor/src/ ./
 EXPOSE 1832
+COPY packages/telemetry/host_metrics.py ./
 USER 1000:1000
 ENV DB_PATH=/data/events.sqlite3 PYTHONDONTWRITEBYTECODE=1
 CMD ["python", "-m", "uvicorn", "sensor:app", "--host", "0.0.0.0", "--port", "1832"]

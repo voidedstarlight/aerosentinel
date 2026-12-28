@@ -119,6 +119,7 @@ export const metricsSchema = z.object({
   ...run,
   observed_at: z.iso.datetime(),
   sent_at_ms: z.int().nonnegative().optional(),
+  temperature_c: z.number().min(-50).max(150).nullish(),
   cpu_percent: z.number().min(0).max(100),
   memory_used_bytes: bytes,
   memory_available_bytes: bytes,
@@ -153,8 +154,8 @@ export function metricHistory(device: string, after?: number) {
     end,
     reset: cursor < 0,
     samples: samples.slice(cursor + 1).map(
-      ({ received, cpu_percent, memory_used_bytes, load_average, one_way_ms }) => ({
-        received, cpu_percent, memory_used_bytes, load_average, one_way_ms,
+      ({ received, cpu_percent, memory_used_bytes, load_average, temperature_c, one_way_ms }) => ({
+        received, cpu_percent, memory_used_bytes, load_average, temperature_c, one_way_ms,
       }),
     ),
   };

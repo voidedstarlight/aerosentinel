@@ -1,3 +1,4 @@
+import { DroneMetrics, companionMetrics, hostMetrics } from "./droneMetrics";
 import { recordingRoutes } from "./recordings";
 import { incidentRoutes } from "./incidents";
 import { broadcast as notify, revoke, watch, checkOrigin, sessionViewer } from "./notifications";
@@ -340,6 +341,7 @@ async function start() {
     companion: z.infer<typeof companionSchema> | null;
     telemetryAt: number;
   };
+  const droneMetrics = new DroneMetrics();
   let feed: Feed | undefined;
   const requests = new Map<string, { fps: number; expires: number }>();
   let currentRate = 0;
@@ -367,12 +369,24 @@ async function start() {
   function telemetry() {
     const fresh = feed && Date.now() - feed.telemetryAt < 3500 ? feed : null;
     return {
-      battery: fresh?.battery ?? null,
+      battery: feed && Date.now() - feed.telemetryAt < 6000 ? feed.battery : null,
       position: fresh?.position ?? null,
-      ground: { online: !!fresh, version: fresh?.groundVersion ?? null },
-      companion: fresh?.companion ?? { online: false, version: null },
+      ground: {
+        online: !!fresh, version: fresh?.groundVersion ?? null,
+        metrics: fresh ? droneMetrics.current("ground") : null,
+      },
+      companion: {
+        online: fresh?.companion?.online ?? false, version: fresh?.companion?.version ?? null,
+        metrics: fresh?.companion?.online ? droneMetrics.current("companion") : null,
+      },
     };
   }
+  app.get("/api/drone/metrics/:source", async (req, reply) => {
+    const { source } = z.object({ source: z.enum(["companion", "ground"]) }).parse(req.params);
+    const { after } = z.object({ after: z.coerce.number().int().nonnegative().optional() }).parse(req.query);
+    reply.header("Cache-Control", "no-store");
+    return droneMetrics.history(source, after);
+  });
   app.get("/api/drone/battery", async () => ({ battery: telemetry().battery }));
   app.get("/api/drone/telemetry", async (_, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -527,6 +541,7 @@ async function start() {
         telemetryAt: 0,
         updatedAt: new Date().toISOString(),
       };
+      droneMetrics.connect(station);
       feed = entry;
       currentRate = 0;
       updateRate();
@@ -538,6 +553,7 @@ async function start() {
       };
       arm();
       socket.on("message", (payload) => {
+        const received = Date.now();
         let message: unknown;
         try {
           message = JSON.parse(payload.toString());
@@ -551,6 +567,8 @@ async function start() {
             position: positionSchema.nullish(),
             groundVersion: serviceVersion.optional(),
             companion: companionSchema.optional(),
+            groundMetrics: hostMetrics.optional(),
+            companionMetrics: companionMetrics.optional(),
           })
           .safeParse(message);
         if (!report.success) return socket.close(1008, "Invalid feed report");
@@ -559,7 +577,8 @@ async function start() {
         entry.position = report.data.position ?? null;
         entry.groundVersion = report.data.groundVersion ?? null;
         entry.companion = report.data.companion ?? null;
-        entry.telemetryAt = Date.now();
+        entry.telemetryAt = received;
+        droneMetrics.record(report.data.groundMetrics, report.data.companionMetrics, received);
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;
         entry.updatedAt = new Date().toISOString();

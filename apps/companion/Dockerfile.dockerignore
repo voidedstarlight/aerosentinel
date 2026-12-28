@@ -2,3 +2,4 @@
 !apps/companion/monitor.py
 !apps/companion/requirements.txt
 !packages/telemetry/battery.py
+!packages/telemetry/host_metrics.py

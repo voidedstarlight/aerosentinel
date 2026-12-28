@@ -14,5 +14,6 @@ services:
     device_cgroup_rules: !reset []
     develop:
       watch:
+        - {action: sync+restart, path: ../../packages/telemetry/host_metrics.py, target: /app/host_metrics.py}
         - {action: sync+restart, path: ../../apps/sensor/src, target: /app, ignore: ["__pycache__/"]}
         - {action: rebuild, path: ../../apps/sensor/requirements.txt}

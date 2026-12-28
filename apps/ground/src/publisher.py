@@ -10,6 +10,8 @@ import ssl
 import subprocess
 
 import httpx
+import psutil
+from host_metrics import sample
 from companion import Companion
 from whip import send_video
 from aiortc import VideoStreamTrack
@@ -94,6 +96,10 @@ async def session(socket, companion):
                 await asyncio.gather(active, return_exceptions=True)
 
     async def send_reports():
+        psutil.cpu_percent()
+        next_sample = asyncio.get_running_loop().time() + 10
+        if companion:
+            companion.changed = changed
         while True:
             changed.clear()
             payload = {"status": state, "groundVersion": os.getenv("GROUND_VERSION") or "local"}
@@ -101,6 +107,16 @@ async def session(socket, companion):
                 payload["battery"] = companion.latest
                 payload["position"] = companion.position
                 payload["companion"] = companion.service
+                if companion.pending_metrics:
+                    payload["companionMetrics"] = companion.pending_metrics
+                    companion.pending_metrics = None
+            now = asyncio.get_running_loop().time()
+            if now >= next_sample:
+                next_sample = now + 10
+                try:
+                    payload["groundMetrics"] = sample()
+                except OSError as error:
+                    log.warning("Host metrics unavailable: %s", error)
             await socket.send(json.dumps(payload))
             try:
                 await asyncio.wait_for(changed.wait(), timeout=1)
@@ -114,6 +130,8 @@ async def session(socket, companion):
         for task in done:
             task.result()
     finally:
+        if companion:
+            companion.changed = None
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

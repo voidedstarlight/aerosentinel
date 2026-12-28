@@ -166,7 +166,13 @@ Enter the ground radio's local serial speed at the `RADIO_BAUD` prompt. Enter ac
 
 On the ground station, leave the SiK serial port to mavp2p. In QGroundControl disable automatic connection to telemetry radios, disconnect any existing serial link, then add a **UDP** link in **Application Settings → Comm Links**. Choose a free local listening port (for example 14553) and add **`127.0.0.1:14552`** as the target host and port. Save and connect. Port 14552 is the host port Docker forwards to mavp2p. Port 14551 is internal to the ground publisher.
 
-The Drone page shows separate companion and ground station status lines with their service versions. It also shows battery charge, current and live GPS coordinates. Its map follows the aircraft. The main map includes the drone alongside registered sensors. Both maps hide the drone when the GPS fix is lost or telemetry expires. Telemetry works independently of video and QGroundControl.
+The Drone page shows separate companion and ground station status lines with their service versions. It also shows battery charge, current and live GPS coordinates. Its map follows the aircraft. The main map includes the drone alongside registered sensors. Both maps hide the drone when the GPS fix is lost or telemetry expires. Telemetry works independently of video and QGroundControl. Battery charge and current each retain their last valid reading for six seconds, allowing five missed one-second reports.
+
+The companion and ground station sample host metrics every 10 seconds. Each status line includes host uptime, logical CPU count, total memory and service version. Host details expire after 30 seconds without samples. The manager keeps up to two hours of drone graph history in memory.
+
+The first graph shows one-way latency. The drone graph compares companion to ground, ground to manager and companion to manager using timestamps taken at each host. Synchronize all hosts with NTP before testing. Clock offsets bias these measurements and negative intervals appear as gaps.
+
+Sensors sample CPU temperature every five seconds. Both sensor and companion use Linux thermal readings exposed through sysfs. Standard Docker containers already expose /sys read-only. Missing CPU sensors leave gaps in the temperature graph.
 
 Opening the Drone page requests 1920×1080 H.264 over MediaMTX using WHIP and WHEP. Allow UDP 8189 to the manager. The shared stream uses the highest active request (0.2, 2 or 8 fps) and stops when the last 30-second viewer lease expires. Set `FPV_PUBLISH_ENABLED=false` in `.env` and run `./start.sh` to disable capture while keeping telemetry.
 

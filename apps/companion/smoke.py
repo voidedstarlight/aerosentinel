@@ -1,13 +1,13 @@
 """Synthetic PX4 -> Pi -> ground. No hardware or network required."""
-import asyncio
 import io
+from unittest.mock import patch
 from pathlib import Path
 import sys
 
 root = Path(__file__).resolve().parents[2]
 sys.path.extend([str(root / "packages/telemetry"), str(root / "apps/ground/src")])
 
-from battery import mav
+from battery import mav, metrics_report, decode_metrics
 from companion import Companion
 from monitor import Monitor
 
@@ -19,7 +19,9 @@ def sample(percent, current, system=1, component=1, battery_id=0):
     return msg.pack(link)
 
 
-async def main():
+@patch("time.monotonic")
+def main(clock):
+    clock.return_value = 0
     uart = io.BytesIO()
     pi = Monitor(uart, 1)
     ground = Companion()
@@ -28,6 +30,7 @@ async def main():
         pi.receive(ignored, 0)
     assert not uart.getvalue()
     for t, (percent, current) in enumerate(((73, 164), (0, 0), (-1, -1))):
+        clock.return_value = t
         packet = sample(percent, current)
         pi.receive(packet[:5], t)
         pi.receive(packet[5:], t)
@@ -37,13 +40,14 @@ async def main():
         uart.seek(0)
         uart.truncate()
         ground.datagram_received(frame, None)
-        assert ground.latest == {
-            "percent": None if percent < 0 else percent,
-            "currentMa": None if current < 0 else current * 10,
-        }
+        assert ground.latest == {"percent": max(0, percent), "currentMa": max(0, current * 10)}
     pi.receive(b"", 6)
     assert not pi.samples and not uart.getvalue()
-    await asyncio.sleep(3.1)
+    for missed in range(1, 6):
+        clock.return_value = 1 + missed
+        ground.datagram_received(frame, None)
+        assert ground.latest == {"percent": 0, "currentMa": 0}
+    clock.return_value = 7
     for bad in (sample(80, 1, system=2), frame[:-1], frame[:-1] + bytes([frame[-1] ^ 1])):
         ground.datagram_received(bad, None)
     assert ground.latest is None
@@ -60,7 +64,7 @@ async def main():
     ground.datagram_received(gps(3, system=2) + gps(3, 910000000), None)
     assert ground.position is None
     ground.datagram_received(gps(3), None)
-    await asyncio.sleep(3.1)
+    clock.return_value = 13
     ground.datagram_received(sample(0, 0), None)
     assert ground.position is None and ground.latest["percent"] == 0
     assert not ground.service["online"]  # Direct PX4 data does not prove Pi presence.
@@ -70,10 +74,31 @@ async def main():
     pi.receive(heartbeat, 10)
     ground.datagram_received(uart.getvalue(), None)
     assert ground.service == {"online": True, "version": "v1.2.3"}
+    assert ground.pending_metrics is not None
+    assert ground.pending_metrics["cpu_count"] > 0
+    assert ground.pending_metrics["host_uptime_seconds"] >= 0
+    ground.pending_metrics = None
+    clock.return_value = 50
+    uart.seek(0)
+    uart.truncate()
+    pi.receive(heartbeat, 19.9)
+    ground.datagram_received(uart.getvalue(), None)
+    assert ground.pending_metrics is None
+    uart.seek(0)
+    uart.truncate()
+    pi.receive(heartbeat, 20)
+    ground.datagram_received(uart.getvalue(), None)
+    assert ground.pending_metrics is not None
+    data = ground.pending_metrics | {"temperature_c": None, "storage_free_bytes": None}
+    wire = metrics_report(data, 123456).pack(pi.link)
+    msg = mav.MAVLink(None).parse_char(wire)
+    result = decode_metrics(msg, 1)
+    assert result["sent_at_ms"] == 123456 and result["temperature_c"] is None
+    assert result["storage_free_bytes"] is None and decode_metrics(msg, 2) is None
     ground.connection_lost(None)
     assert not ground.service["online"]
     print("Battery relay, direct SiK, GPS, companion version and expiry passed")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

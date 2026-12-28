@@ -44,3 +44,41 @@ def service_version(msg, system):
     if data.startswith(b"ASV1") and all(33 <= c <= 126 for c in data[4:]):
         return data[4:].decode("ascii")
     return None
+
+
+# ASM1: Unix ms, CPU tenths, logical cores, used/total KiB, load hundredths,
+# temperature tenths (32767 unknown), free MiB (UINT32_MAX unknown), uptime s.
+METRICS = struct.Struct("<4sQHHII3HhII")
+
+
+def metrics_report(data, sent_ms):
+    temp = data["temperature_c"]
+    free = data["storage_free_bytes"]
+    payload = METRICS.pack(
+        b"ASM1", sent_ms, round(data["cpu_percent"] * 10), data["cpu_count"],
+        data["memory_used_bytes"] // 1024, data["memory_total_bytes"] // 1024,
+        *(min(65535, round(v * 100)) for v in data["load_average"]),
+        32767 if temp is None else round(temp * 10),
+        0xffffffff if free is None else free // 2**20, data["host_uptime_seconds"],
+    )
+    return mav.MAVLink_tunnel_message(0, 0, 0, len(payload), payload.ljust(128, b"\0"))
+
+
+def decode_metrics(msg, system):
+    if (msg.get_type() != "TUNNEL" or msg.get_srcSystem() != system
+            or msg.get_srcComponent() != COMPONENT or msg.payload_type != 0
+            or msg.target_system or msg.target_component or msg.payload_length != METRICS.size):
+        return None
+    magic, sent, cpu, cores, used, total, a, b, c, temp, free, uptime = METRICS.unpack(
+        bytes(msg.payload[:METRICS.size]))
+    if (magic != b"ASM1" or not 0 < sent < 2**53 or cpu > 1000 or not cores
+            or not total or used > total or (temp != 32767 and not -500 <= temp <= 1500)):
+        return None
+    return {
+        "sent_at_ms": sent, "cpu_percent": cpu / 10, "cpu_count": cores,
+        "memory_used_bytes": used * 1024, "memory_total_bytes": total * 1024,
+        "load_average": [v / 100 for v in (a, b, c)],
+        "temperature_c": None if temp == 32767 else temp / 10,
+        "storage_free_bytes": None if free == 0xffffffff else free * 2**20,
+        "host_uptime_seconds": uptime,
+    }

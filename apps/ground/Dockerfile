@@ -14,6 +14,7 @@ COPY packages/media/whip.py ./
 COPY packages/telemetry/battery.py ./
 COPY --from=dependencies /deps/ /usr/local/lib/python3.12/site-packages/
 COPY apps/ground/src/ ./
+COPY packages/telemetry/host_metrics.py ./
 USER 1000:1000
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 CMD ["python", "publisher.py"]

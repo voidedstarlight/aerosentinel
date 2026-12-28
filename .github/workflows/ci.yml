@@ -29,7 +29,7 @@ jobs:
       - run: npm test
       - run: python -m compileall -q apps/ground/src apps/companion
       - run: pip install -r apps/companion/requirements.txt && python apps/companion/smoke.py
-      - run: node --test .github/release.test.cjs
+      - run: node --test .github/release.test.cjs apps/manager/tests/droneMetrics.cjs
       - name: Validate deployment definitions
         env:
           POSTGRES_PASSWORD: validation-only

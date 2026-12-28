@@ -4,3 +4,4 @@
 **/__pycache__
 
 !apps/sensor/package.json
+!packages/telemetry/host_metrics.py

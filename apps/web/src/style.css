@@ -312,12 +312,20 @@ b,
 .dot.online {
   background: var(--green);
 }
-.mission .service-status .muted {
-  margin-top: 0;
+.drone-metrics {
+  grid-column: 1 / -1;
+}
+.service-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25em 1em;
+  color: #525252;
+  font-variant-numeric: tabular-nums;
+  grid-column: 1 / -1;
 }
 .service-status {
   display: grid;
-  grid-template-columns: 12em 6em 1fr;
+  grid-template-columns: minmax(0, 12em) auto 1fr;
   gap: 0.5em;
   align-items: baseline;
   margin-bottom: 0.5em;
@@ -326,11 +334,9 @@ b,
 }
 @media (max-width: 520px) {
   .service-status {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 1fr auto auto;
   }
-  .service-status .muted {
-    grid-column: 1 / -1;
-  }
+
 }
 .danger {
   color: white;

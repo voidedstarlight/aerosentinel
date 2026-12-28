@@ -30,6 +30,7 @@ import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
 
+const DroneCharts = lazy(async () => ({ default: (await import("./SensorCharts")).DroneCharts }));
 const SensorCharts = lazy(() => import("./SensorCharts"));
 
 function App() {
@@ -541,6 +542,9 @@ function Website({ user }: { user: Account }) {
               </>
             )}
           </div>
+          <Suspense fallback={<p>Loading metrics…</p>}>
+            <DroneCharts />
+          </Suspense>
         </div>
       );
     const mapped = (inventory.devices ?? []).flatMap((d) =>

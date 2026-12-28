@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from battery import decode, mav, service_version
+from battery import decode, decode_metrics, mav, service_version
 
 log = logging.getLogger(__name__)
 
@@ -13,6 +13,8 @@ class Companion(asyncio.DatagramProtocol):
     def __init__(self):
         self.system = int(os.getenv("MAV_SYSTEM", "1"))
         self.samples = {}
+        self.changed = None
+        self.pending_metrics = None
 
     def fresh(self, key, timeout=3):
         sample = self.samples.get(key)
@@ -22,7 +24,13 @@ class Companion(asyncio.DatagramProtocol):
 
     @property
     def latest(self):
-        return self.fresh("companion") or self.fresh("battery")
+        # Hold each field through five missed 1 Hz samples. GPS and presence
+        # have independent expiry, and a valid zero is a real measurement.
+        values = {}
+        for field in ("percent", "currentMa"):
+            value = self.fresh(("companion", field), 6)
+            values[field] = self.fresh(("battery", field), 6) if value is None else value
+        return values if any(v is not None for v in values.values()) else None
 
     @property
     def position(self):
@@ -34,11 +42,18 @@ class Companion(asyncio.DatagramProtocol):
         return {"online": bool(version or self.fresh("companion", 6)), "version": version}
 
     def record(self, key, value):
-        if key not in self.samples:
+        if isinstance(key, str) and key not in self.samples:
             log.info("Receiving %s telemetry", key)
         self.samples[key] = time.monotonic(), value
 
+    def battery(self, source, values):
+        self.record(source, True)
+        for field, value in values.items():
+            if value is not None:
+                self.record((source, field), value)
+
     def datagram_received(self, packet, addr):
+        received = time.time_ns() // 1_000_000
         # mavp2p emits complete frames. Discard partial frames at datagram boundaries.
         parser = mav.MAVLink(None)
         parser.robust_parsing = True
@@ -46,16 +61,24 @@ class Companion(asyncio.DatagramProtocol):
             if msg.get_srcSystem() != self.system:
                 continue
             if msg.get_srcComponent() != mav.MAV_COMP_ID_AUTOPILOT1:
+                sample = decode_metrics(msg, self.system)
+                if sample is not None:
+                    if sample["sent_at_ms"] != self.fresh("metrics_stamp", 30):
+                        self.record("metrics_stamp", sample["sent_at_ms"])
+                        self.pending_metrics = {**sample, "ground_at_ms": received}
+                        if self.changed:
+                            self.changed.set()
+                    continue
                 version = service_version(msg, self.system)
                 if version:
                     self.record("version", version)
                     continue
                 reading = decode(msg, self.system)
                 if reading is not None:
-                    self.record("companion", reading)
+                    self.battery("companion", reading)
                 continue
             if msg.get_type() == "BATTERY_STATUS" and msg.id == 0:
-                self.record("battery", {
+                self.battery("battery", {
                     "percent": msg.battery_remaining if 0 <= msg.battery_remaining <= 100 else None,
                     "currentMa": msg.current_battery * 10 if msg.current_battery >= 0 else None,
                 })
@@ -69,3 +92,4 @@ class Companion(asyncio.DatagramProtocol):
 
     def connection_lost(self, exc):
         self.samples.clear()
+        self.pending_metrics = None
