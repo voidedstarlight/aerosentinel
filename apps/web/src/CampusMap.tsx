@@ -28,7 +28,21 @@ export function CampusMap({
     const element = container.current!;
     const instance = new Map({
       container: element,
-      style: "https://tiles.openfreemap.org/styles/liberty",
+      style: {
+        version: 8,
+        sources: {
+          "google-hybrid": {
+            type: "raster",
+            tiles: ["https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"],
+            tileSize: 256,
+            maxzoom: 20,
+            attribution: '<a href="https://maps.google.com/">© Google Maps</a>',
+          },
+        },
+        layers: [
+          { id: "google-hybrid", type: "raster", source: "google-hybrid" },
+        ],
+      },
       center,
       // Fit the mock pins with padding across a 0.009° longitude span.
       zoom: Math.min(
