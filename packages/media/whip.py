@@ -1,9 +1,46 @@
+import asyncio
 import logging
 
 import httpx
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCRtpSender, RTCSessionDescription
 
+from aiortc import VideoStreamTrack
+from aiortc.mediastreams import MediaStreamError, VIDEO_TIME_BASE
+from av import VideoFrame
+
 log = logging.getLogger(__name__)
+
+
+class CameraTrack(VideoStreamTrack):
+    """Drain capture continuously, sending only requested frames to the H.264 encoder."""
+
+    def __init__(self, pipe, rate, width, height):
+        self.width, self.height = width, height
+        self.size = width * height * 3 // 2
+        super().__init__()
+        self.pipe = pipe
+        self.rate = rate
+        self.index = -1
+        self.last = None
+
+    async def recv(self):
+        while True:
+            data = await asyncio.to_thread(self.pipe.read, self.size)
+            if len(data) != self.size:
+                self.stop()
+                raise MediaStreamError
+            self.index += 1
+            if self.last is None or (self.index - self.last) * self.rate() >= 8:
+                break
+        self.last = self.index
+        frame = VideoFrame(self.width, self.height, "yuv420p")
+        offset = 0
+        for plane in frame.planes:
+            plane.update(memoryview(data)[offset:offset + plane.buffer_size])
+            offset += plane.buffer_size
+        frame.pts = self.index * 90000 // 8
+        frame.time_base = VIDEO_TIME_BASE
+        return frame
 
 
 async def send_video(video, endpoint, tls, auth, stop, report, close_capture=None):

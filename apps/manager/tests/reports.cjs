@@ -484,6 +484,7 @@ test("merged recordings retain per-event authorization, identity and source titl
     req.user = {username:"staff",admin:true,role:"administrator"};
   });
   load("ground").groundAccess(app,"pin","fpv");
+  load("media").mediaAccess(app, {}, () => false);
   load("recordings").recordingRoutes(app);
   load("incidents").incidentRoutes(app);
   const probe = (event, key, coverage = "complete") =>
@@ -540,6 +541,13 @@ test("merged recordings retain per-event authorization, identity and source titl
   const {password} = (await enroll()).json();
   assert.match(password,/^[a-f0-9]{64}$/);
   assert.equal((await enroll()).statusCode,403);
+  const poll = (key) => app.inject({method:"POST",url:"/api/companion/preview",
+    headers:{authorization:"Bearer "+key}});
+  const preview = (fps,viewer="tab") => app.inject({method:"POST",url:"/api/drone/loiter",
+    payload:{viewer,fps}});
+  assert.equal((await poll(one)).statusCode,403);
+  assert.deepEqual((await poll(password)).json(),{fps:0});
+  assert.equal((await preview(2)).statusCode,503);
   const uploadKey = "3".repeat(64);
   const authorize = (secret) => app.inject({method:"POST",
     url:"/api/loiter/"+flight.mission_id+"/authorize",
@@ -558,6 +566,20 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.equal((await post()).json().state,"Processing");
   await load("recordings").transition(1,"loiter-"+flight.mission_id,"Ready");
   assert.equal((await post()).json().state,"Ready");
+  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"landed"});
+  const idle = (await poll(password)).json();
+  assert.equal(idle.fps,0);
+  assert.equal((await preview(8)).json().fps,8);
+  assert.equal((await preview(0.2,"other")).json().fps,8);
+  assert.equal((await preview(2)).json().fps,2);
+  assert.equal((await poll(password)).json().fps,2);
+  const publish = () => app.inject({method:"POST",url:"/internal/media-auth",
+    payload:{user:"companion",password:idle.token,path:idle.path,action:"publish",protocol:"webrtc"}});
+  assert.equal((await publish()).statusCode,204);
+  await pg.query("UPDATE missions SET state='flying' WHERE mission_id=$1",[flight.mission_id]);
+  assert.equal((await publish()).statusCode,401);
+  assert.equal((await preview(8)).statusCode,503);
+  assert.deepEqual((await poll(password)).json(),{fps:0});
   await app.inject({method:"POST",url:"/api/companion/revoke"});
   assert.equal((await post()).statusCode,403);
   assert.equal((await authorize(password)).statusCode,403);

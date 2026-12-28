@@ -36,17 +36,24 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
 }
 
 export function FpvCamera() {
-  return <CameraStream endpoint="drone/stream" label="FPV Camera" fpv />;
+  return <CameraStream endpoint="drone/stream" label="FPV Camera" webrtc />;
+}
+
+export function LoiterCamera() {
+  return <CameraStream endpoint="drone/loiter" label="Loiter Camera" webrtc />;
 }
 
 function CameraStream({
-  endpoint, fpv, label, aspectRatio,
+  endpoint, webrtc, label, aspectRatio,
 }: {
   endpoint: string;
-  fpv?: boolean;
+  webrtc?: boolean;
   label: string;
   aspectRatio?: number | null;
 }) {
+  const unavailable = endpoint === "drone/loiter"
+    ? "Waiting for companion WiFi and camera…"
+    : "Stream unavailable. Retrying…";
   const [fps, setFps] = useState(0.2);
   const request = useRef(Promise.resolve());
   const [path, setPath] = useState<string | null>();
@@ -97,10 +104,10 @@ function CameraStream({
       </div>
       {!path ? (
         <p role="status">
-          {path === null ? "Stream unavailable. Retrying…" : "Connecting…"}
+          {path === null ? unavailable : "Connecting…"}
         </p>
-      ) : fpv ? (
-        <WhepPreview key={path} path={path} />
+      ) : webrtc ? (
+        <WhepPreview label={label} key={path} path={path} />
       ) : (
         <JpegPreview key={path} path={path} label={label} aspectRatio={aspectRatio} />
       )}

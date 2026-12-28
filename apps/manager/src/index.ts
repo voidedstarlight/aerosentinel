@@ -117,6 +117,7 @@ async function start() {
         "/api/enroll",
         "/api/ground-enroll",
         "/api/companion-enroll",
+        "/api/companion/preview",
         "/api/loiter/:mission/authorize",
         "/api/ground/socket",
       ].includes(req.routeOptions.url)

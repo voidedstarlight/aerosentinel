@@ -6,3 +6,5 @@
 !packages/telemetry/flight.py
 !apps/companion/observer.py
 !apps/companion/recorder.py
+!packages/media/whip.py
+!apps/companion/preview.py

@@ -3,7 +3,7 @@ import { GroundStations } from "./GroundStations";
 import { Severity } from "./Severity";
 import { onNotice } from "./updates";
 import { IncidentLink } from "./IncidentLink";
-import { SensorCameras, FpvCamera } from "./SensorCameras";
+import { SensorCameras, FpvCamera, LoiterCamera } from "./SensorCameras";
 import {
   CampusMap,
   DronePin,
@@ -25,7 +25,7 @@ import {
 import { ArrowLeft, Menu, X, LogOut } from "lucide-react";
 import { api, AccountForm, Settings, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
-import { Missions, Details, Status, Camera, Token } from "./panels";
+import { Missions, Details, Status, Token } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
@@ -512,11 +512,11 @@ function Website({ user }: { user: Account }) {
             <h2>Battery</h2>
             <DroneBattery reading={telemetry?.battery ?? null} />
             {mission ? (
-              <h2>Loiter camera will start recording automatically</h2>
+              <h2>Loiter preview paused during mission. Recording starts automatically.</h2>
             ) : (
               <>
                 <FpvCamera />
-                <Camera type="Loiter" />
+                <LoiterCamera />
               </>
             )}
           </div>

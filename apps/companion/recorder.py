@@ -1,5 +1,6 @@
 """Durable capture and post-landing upload queues on the Pi."""
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -17,6 +18,13 @@ from pathlib import Path
 ROOT = Path(os.getenv("LOITER_DIR", "/loiter"))
 
 
+CAMERA = [
+    "ffmpeg", "-nostdin", "-loglevel", "error", "-f", "v4l2",
+    "-input_format", "mjpeg", "-framerate", "30", "-video_size", "1920x1080",
+    "-i", "/dev/video0", "-an",
+]
+
+
 def capture(trigger):
     # Exclusive creation is the durable claim, including after a process restart.
     claim = trigger.with_suffix(".claimed")
@@ -32,20 +40,8 @@ def capture(trigger):
     start = datetime.now(timezone.utc).isoformat()
     path = trigger.with_suffix(".mp4")
     subprocess.run(
-        [
-            "ffmpeg",
-            "-nostdin",
-            "-loglevel",
-            "error",
-            "-f",
-            "v4l2",
-            "-framerate",
-            "25",
-            "-video_size",
-            "1280x720",
-            "-i",
-            "/dev/video0",
-            "-an",
+        CAMERA + [
+            "-vf", "scale=1280:720",
             "-t",
             "60",
             "-r",
@@ -157,13 +153,17 @@ if __name__ == "__main__":
         raise ValueError("Configure manager and upload token")
     tls = ssl.create_default_context(cafile="/certs/ca.crt")
     threading.Thread(target=uploads, args=(tls,), daemon=True).start()
+    import preview
+
+    threading.Thread(target=lambda: asyncio.run(preview.run(tls, ROOT, CAMERA)), daemon=True).start()
     while True:
         if os.access("/dev/video0", os.R_OK | os.W_OK):
             (ROOT / "ready").touch()
         for trigger in ROOT.glob("*.start"):
             if not trigger.with_suffix(".claimed").exists():
                 try:
-                    capture(trigger)
+                    with preview.camera_lock:
+                        capture(trigger)
                 except Exception:
                     logging.exception("Capture failed")
         time.sleep(0.05)

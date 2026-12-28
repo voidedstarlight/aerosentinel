@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-export function WhepPreview({ path }: { path: string }) {
+export function WhepPreview({ path, label }: { path: string; label: string }) {
   const video = useRef<HTMLVideoElement>(null);
   const [live, setLive] = useState(false);
   useEffect(() => {
@@ -81,8 +81,8 @@ export function WhepPreview({ path }: { path: string }) {
 
   return (
     <>
-      {!live && <p role="status">Waiting for FPV camera…</p>}
-      <video ref={video} className="sensor-stream" aria-label="Live FPV camera" autoPlay muted playsInline />
+      {!live && <p role="status">Waiting for {label}…</p>}
+      <video ref={video} className="sensor-stream" aria-label={"Live " + label} autoPlay muted playsInline />
     </>
   );
 }

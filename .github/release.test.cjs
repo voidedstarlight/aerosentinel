@@ -23,8 +23,7 @@ test("image inputs include shared code and exclude deployment templates", () => 
   const paths = require("./previous-image.cjs");
   assert.ok(paths("companion").includes("apps/companion"));
   for (const app of ["companion", "ground", "sensor"]) assert.ok(paths(app).includes("packages/telemetry"));
-  assert.ok(!paths("companion").includes("packages/media"));
-  for (const app of ["sensor", "ground", "manager"]) {
+  for (const app of ["sensor", "ground", "manager", "companion"]) {
     assert.ok(paths(app).includes("apps/" + app));
     assert.ok(!paths(app).some((path) => path.startsWith("deploy")));
     assert.ok(

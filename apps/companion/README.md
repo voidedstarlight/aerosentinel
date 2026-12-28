@@ -146,3 +146,17 @@ token. Re-enrollment preserves device overrides and queued clips. This
 deployment supports one recorder. Successful re-enrollment invalidates the
 old recorder password and previously authorized upload keys. Administrators
 can use **Revoke companion** to disable uploads and cancel unused tokens.
+
+## Loiter preview
+
+The recorder uses host networking to check for a connected wireless interface
+with an IP address. Ethernet alone does not enable preview. While connected,
+it polls the manager once per second with its enrollment credential. The drone
+page requests 0.2, 2 or 8 fps. The highest active request wins and expires
+after 30 seconds without renewal. Preview uses the same MediaMTX WHIP/WHEP
+relay as FPV and a separate publishing token.
+
+The manager stops preview on dispatch and blocks it through preparation,
+unconfirmed launch and flight. Landing or failure permits new requests.
+The Pi also checks local airborne state. The Canon camera supplies 1080p
+MJPEG at 30 fps. The recorder scales to 720p and keeps the 25 fps mission clip.

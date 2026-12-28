@@ -29,6 +29,7 @@ jobs:
       - run: npm test
       - run: python -m compileall -q apps/ground/src apps/companion
       - run: pip install -r apps/companion/requirements.txt && python apps/companion/smoke.py
+      - run: python apps/companion/preview_test.py
       - run: pip install "$(grep '^mavsdk==' apps/ground/requirements.txt)" && python apps/companion/mission_test.py
       - run: node --test .github/release.test.cjs apps/manager/tests/droneMetrics.cjs
       - name: Validate deployment definitions

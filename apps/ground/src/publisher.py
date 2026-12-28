@@ -13,45 +13,11 @@ import httpx
 import psutil
 from host_metrics import sample
 from companion import Companion
-from whip import send_video
-from aiortc import VideoStreamTrack
-from aiortc.mediastreams import MediaStreamError, VIDEO_TIME_BASE
-from av import VideoFrame
-
+from whip import CameraTrack, send_video
 from websockets.asyncio.client import connect
 from websockets.exceptions import WebSocketException
 
 log = logging.getLogger(__name__)
-
-
-class FpvTrack(VideoStreamTrack):
-    """Drain capture continuously, sending only requested frames to the H.264 encoder."""
-
-    def __init__(self, pipe, rate):
-        super().__init__()
-        self.pipe = pipe
-        self.rate = rate
-        self.index = -1
-        self.last = None
-
-    async def recv(self):
-        while True:
-            data = await asyncio.to_thread(self.pipe.read, 1920 * 1080 * 3 // 2)
-            if len(data) != 1920 * 1080 * 3 // 2:
-                self.stop()
-                raise MediaStreamError
-            self.index += 1
-            if self.last is None or (self.index - self.last) * self.rate() >= 8:
-                break
-        self.last = self.index
-        frame = VideoFrame(1920, 1080, "yuv420p")
-        offset = 0
-        for plane in frame.planes:
-            plane.update(memoryview(data)[offset:offset + plane.buffer_size])
-            offset += plane.buffer_size
-        frame.pts = self.index * 90000 // 8
-        frame.time_base = VIDEO_TIME_BASE
-        return frame
 
 
 async def session(socket, companion):
@@ -186,7 +152,7 @@ async def publish(report, rate):
     report("starting")
     log.info("Opening %s at 1920x1080", device)
     with subprocess.Popen(capture, stdout=subprocess.PIPE) as camera:
-        track = FpvTrack(camera.stdout, rate)
+        track = CameraTrack(camera.stdout, rate, 1920, 1080)
         try:
             await send_video(track, endpoint, tls, auth, stop, report, camera.kill)
         finally:

@@ -30,36 +30,6 @@ export function Missions({ rows }: { rows: React.ReactNode[] }) {
     </>
   );
 }
-export function Camera({ type }: { type: string }) {
-  const [live, set] = useState(false);
-  const preview = type === "Loiter";
-  return (
-    <>
-      <h2>{type} Camera</h2>
-      <div
-        className="camera"
-        style={
-          live
-            ? {
-                backgroundImage:
-                  "url(/assets/" +
-                  (type === "Vision" ? "loiter" : type.toLowerCase()) +
-                  ".png)",
-              }
-            : {}
-        }
-      >
-        <button onClick={() => set(!live)}>
-          {live
-            ? "Close mock preview"
-            : (preview ? "Preview " : "View ") +
-              type.toLowerCase() +
-              " camera stream"}
-        </button>
-      </div>
-    </>
-  );
-}
 
 type Detail = {
   report: "ready" | "failed" | "disabled" | "pending" | "unqueued";

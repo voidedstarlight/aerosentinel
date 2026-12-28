@@ -8,6 +8,7 @@ import { authenticateStation } from "./ground";
 import { db, identifier, deviceId, commandSchema, streamFps } from "./store";
 
 export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv");
+const loiterPath = groundPath === "loiter" ? "loiter-camera" : "loiter";
 const secret = () => randomBytes(32).toString("hex");
 const now = () => Math.floor(Date.now() / 1000);
 
@@ -27,7 +28,57 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
   };
   const leases = new Map<string, Lease>();
   const grants = new Map<string, { path: string; expires: number }>();
+  const loiterViewers = new Map<string, { fps: number; expires: number }>();
+  let wifiUntil = 0;
+  let publishKey = "";
+  function loiterRate() {
+    let rate = 0;
+    for (const [id, request] of loiterViewers) {
+      if (request.expires <= now()) loiterViewers.delete(id);
+      else rate = Math.max(rate, request.fps);
+    }
+    return rate;
+  }
+
+  async function missionActive() {
+    const { rowCount } = await db.query(
+      "SELECT 1 FROM missions WHERE state NOT IN ('failed','landed') LIMIT 1",
+    );
+    if (rowCount) loiterViewers.clear();
+    return !!rowCount;
+  }
+
+  async function loiterAvailable() {
+    return wifiUntil > now() && loiterRate() > 0 && !(await missionActive());
+  }
+
+  // Only the WiFi-connected recorder polls. Keep its enrollment secret out of MediaMTX.
+  app.post("/api/companion/preview", async (req, res) => {
+    const password = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? "")?.[1];
+    if (!password) return res.code(403).send();
+    const { rowCount } = await db.query(
+      "SELECT 1 FROM companion_access WHERE password_hash=$1",
+      [createHash("sha256").update(password).digest("hex")],
+    );
+    if (!rowCount) return res.code(403).send();
+    if (await missionActive()) {
+      wifiUntil = 0;
+      return { fps: 0 };
+    }
+    if (wifiUntil <= now()) publishKey = secret();
+    wifiUntil = now() + 5;
+    return { path: loiterPath, fps: loiterRate(), token: publishKey };
+  });
+
+  app.post("/api/drone/loiter", async (req, res) => {
+    const { viewer, fps } = z.strictObject({ viewer: identifier, fps: streamFps }).parse(req.body);
+    if (wifiUntil <= now() || await missionActive()) return res.code(503).send({ error: "Loiter camera offline" });
+    loiterViewers.set(viewer, { fps, expires: now() + 30 });
+    return { path: loiterPath, fps: loiterRate() };
+  });
+
   const cleanup = setInterval(() => {
+    loiterRate();
     for (const [path, lease] of leases) {
       for (const [id, viewer] of lease.viewers) {
         if (viewer.expires <= now()) {
@@ -129,7 +180,8 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
   app.get("/api/internal/media-viewer", async (req, res) => {
     const uri = String(req.headers["x-original-uri"] ?? "");
     const path = /^\/media\/view\/([a-zA-Z0-9_-]{1,64})\//.exec(uri)?.[1];
-    if (!path || (path !== groundPath && (leases.get(path)?.expires ?? 0) <= now()))
+    if (!path || (path === loiterPath ? !(await loiterAvailable())
+      : path !== groundPath && (leases.get(path)?.expires ?? 0) <= now()))
       return res.code(403).send();
     const key = secret();
     grants.set(key, { path, expires: now() + 10 });
@@ -147,9 +199,11 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
     const lease = leases.get(path);
     if (action === "read") {
       const grant = grants.get(password);
-      if (user === "viewer" && grant?.path === path && grant.expires > now())
+      if (user === "viewer" && grant?.path === path && grant.expires > now() &&
+          (path !== loiterPath || await loiterAvailable()))
         return res.code(204).send();
     } else if (path === groundPath ? await authenticateStation(user, password) && connected(user)
+      : path === loiterPath ? user === "companion" && password === publishKey && await loiterAvailable()
       : user === "source" && lease && lease.expires > now() && password === lease.token) {
       return res.code(204).send();
     }

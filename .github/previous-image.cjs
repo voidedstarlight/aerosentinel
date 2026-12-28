@@ -19,7 +19,6 @@ function paths(app) {
           "package-lock.json",
           "apps/sensor/package.json",
         ]
-      : app === "companion" ? ["packages/telemetry"]
       : ["packages/media", "packages/telemetry"]),
   ];
 }
