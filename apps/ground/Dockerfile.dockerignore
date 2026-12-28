@@ -3,3 +3,4 @@
 !apps/ground/src/*.py
 
 !packages/media/whip.py
+!packages/telemetry/battery.py

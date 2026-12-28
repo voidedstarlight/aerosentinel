@@ -1,3 +1,4 @@
+import { GroundStations } from "./GroundStations";
 import { Severity } from "./Severity";
 import { onNotice } from "./updates";
 import { IncidentLink } from "./IncidentLink";
@@ -20,7 +21,7 @@ import {
   Registration,
   uptime,
 } from "./inventory";
-import { ArrowLeft, Menu, X, LogOut, CircleAlert } from "lucide-react";
+import { ArrowLeft, Menu, X, LogOut } from "lucide-react";
 import { api, AccountForm, Settings, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
 import { Missions, Details, Status, Camera, Dot, Token } from "./panels";
@@ -123,7 +124,6 @@ function Website({ user }: { user: Account }) {
   const [menu, toggle] = useState(false);
   const [devices, setDevices] = useState(sensors);
   const cases = incidents;
-  const [station, register] = useState(true);
   const [mission, previewMission] = useState(false);
 
   const url = new URL(path, location.origin);
@@ -411,42 +411,11 @@ function Website({ user }: { user: Account }) {
     const flight = cases.find((c) => c.id === 85)!;
     const origin = devices.find((d) => d.id === flight.sensor);
     if (page === "drone")
-      return !station ? (
-        <div className="center">
-          {manage ? (
-            <button onClick={() => register(true)}>
-              Register a ground station
-            </button>
-          ) : (
-            "No ground station"
-          )}
-        </div>
-      ) : (
+      return (
         <div className={mission ? "columns mission" : "columns"}>
           <div>
             <h1>Drone {mission ? "on Mission" : "on Standby"}</h1>
-            <p className="muted">
-              {mission ? (
-                <img className="dot" src="/assets/mission-online.svg" alt="" />
-              ) : (
-                <Dot />
-              )}
-              Ground station online  |  Software version v1.0.24
-              <br />
-              {mission ? (
-                <img className="dot" src="/assets/mission-online.svg" alt="" />
-              ) : (
-                <Dot />
-              )}
-              Companion computer online ({mission ? "MAVLink" : "WiFi"})  | {" "}
-              <CircleAlert
-                size={18}
-                color="#ebac19"
-                aria-label="Update available"
-                className="update-icon"
-              />{" "}
-              Software version v1.0.22
-            </p>
+            <GroundStations user={user} />
             {mission ? (
               <>
                 <h2>Current mission</h2>
@@ -484,26 +453,6 @@ function Website({ user }: { user: Account }) {
                     true,
                   )}
                 />
-              </>
-            )}
-            {manage && (
-              <>
-                <h2>Ground Station Actions</h2>
-                <Token />
-                {admin && (
-                  <button
-                    className="danger"
-                    disabled={mission}
-                    onClick={() => {
-                      if (confirm("Delete ground station?")) {
-                        register(false);
-                        previewMission(false);
-                      }
-                    }}
-                  >
-                    Delete ground station
-                  </button>
-                )}
               </>
             )}
             <p>

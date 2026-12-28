@@ -9,7 +9,7 @@ Download the installer for each host from the [latest GitHub release](https://gi
 | Campus server including the React website | [install-manager.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-manager.sh) | Linux amd64 |
 | Sensor node | [install-sensor.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-sensor.sh) | Linux arm64 |
 | Ground station | [install-ground.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ground.sh) | Linux amd64 |
-| ROS 2 companion | [install-ros.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ros.sh) | Linux arm64 |
+| MAVLink companion | [install-companion.sh](https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-companion.sh) | Linux arm64 |
 
 Use Linux with Docker Engine, a recent Docker Compose plugin, Bash, curl, OpenSSL, flock, tar and GNU coreutils. Sensor and ground hosts also need Python 3. For private releases, export a read-only `GH_TOKEN` and use `gh release download -R voidedstarlight/aerosentinel -p install-manager.sh` with the appropriate filename in place of curl. For private images, authenticate with `docker login ghcr.io`.
 
@@ -37,7 +37,11 @@ For sensors, open **Sensors → Connect sensor**, enter the sensor ID, zone ID a
 
 Sensor and zone IDs may contain internal spaces. Editing either ID under **Device Actions** invalidates the token and disconnects an enrolled sensor. Let the sensor finish sending pending incidents before editing. Generate a new token and re-enroll using `./install.sh` in the existing installation directory. Administrators can delete a sensor while keeping its incident history under **Deleted sensor**.
 
-For ground stations or scripted sensor setup, use the manager API from a trusted administrator workstation with the public CA, Bash, curl and jq. This example prompts for the administrator password and keeps the session cookie in a private temporary file.
+For a ground station, sign in as an administrator or maintenance user and open **Drone → Register a ground station**. Enter a station ID and select **Generate token**. Copy the complete single-use token into the [ground installer](#4-ground-station) within 15 minutes. Closing the dialog hides the token. Generating another token for the same ID invalidates the unused one.
+
+Only one ground station can connect at a time. Stop the current station with `./stop.sh` before starting another. A second connection is refused while the first is active, including connections with the same credentials. Administrators can revoke a station from the Drone page.
+
+For scripted registration, use the manager API from a trusted administrator workstation with the public CA, Bash, curl and jq. This example prompts for the administrator password and keeps the session cookie in a private temporary file.
 
 ```bash
 base=https://192.168.1.100:1833
@@ -127,7 +131,7 @@ New sources inherit `recording_type = None`. To opt in, provide a `preview_track
 
 ### 4. Ground station
 
-For optional read-only PX4 telemetry and local Gazebo testing, see the [ROS 2 companion](apps/ros/README.md).
+For radio setup and testing, see the [MAVLink companion](apps/companion/README.md).
 
 ```bash
 mkdir -m 700 ground && cd ground
@@ -135,26 +139,25 @@ curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/down
 bash install-ground.sh 192.168.1.100
 ```
 
-The first install leaves the publisher stopped. Set `VIDEO_DEVICE` and `VIDEO_GID` in `.env` for the capture adapter. Check the group with `stat -c %g /dev/video6`. Publishing defaults to disabled. Set `FPV_PUBLISH_ENABLED=true` when ready.
+The first install leaves the publisher stopped. Set `RADIO_DEVICE`, `RADIO_GID` and `RADIO_BAUD` for the SiK adapter in `.env`. Only mavp2p opens the radio. Set `VIDEO_DEVICE` and `VIDEO_GID` in `.env` for the capture adapter. Check the group with `stat -c %g /dev/video6`. Publishing defaults to disabled. Set `FPV_PUBLISH_ENABLED=true` when ready.
 
 ```bash
 docker compose --env-file defaults.env --env-file .env --env-file release.env up -d ground
 ```
 
-### 5. ROS 2 companion
+### 5. MAVLink companion
 
-On a 64-bit Raspberry Pi, replace the example address with the ground station's
-IPv4 address on an isolated network or authenticated tunnel.
+On a 64-bit Raspberry Pi, [configure PX4 and free the UART](apps/companion/README.md) first.
+Run only one copy of the monitor. Stop any native installation before starting Docker.
 
 ```bash
-mkdir -m 700 ros && cd ros
-curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-ros.sh
-bash install-ros.sh 192.0.2.20
+mkdir -m 700 companion && cd companion
+curl -fsSLO https://github.com/voidedstarlight/aerosentinel/releases/latest/download/install-companion.sh
+bash install-companion.sh
 ```
 
-Omit the address to be prompted. The installer pulls the ROS image and starts
-the monitor. No enrollment token is needed. Configure the PX4 DDS agent and
-[enable the ground receiver](apps/ros/README.md#release-installation) separately.
+The installer needs no enrollment or ground IP. It uses /dev/ttyAMA0 at 921600 baud.
+For an older DDS installation, stop it and install the companion in a new directory.
 
 ## Updates
 
@@ -232,7 +235,7 @@ Run `npm run contracts` after changing MQTT validators. Commit regenerated schem
 
 ## Releases
 
-Push a version tag such as `v1.2.3` to release all applications. Use `ros-v1.2.3` for a companion-only release and `./update.sh ros-v1.2.3` to install that version on an existing companion. Pull requests and main branch pushes run verification only. The tag workflow compares each application's build inputs to an earlier reachable release. If unchanged and available in GHCR, the existing image manifest is copied to the new tags. Otherwise the workflow builds the image. Deployment bundles are regenerated even for configuration-only changes.
+Push a version tag such as `v1.2.3` to release all applications. Use `companion-v1.2.3` for a companion-only release and `./update.sh companion-v1.2.3` to install that version on an existing companion. Pull requests and main branch pushes run verification only. The tag workflow compares each application's build inputs to an earlier reachable release. If unchanged and available in GHCR, the existing image manifest is copied to the new tags. Otherwise the workflow builds the image. Deployment bundles are regenerated even for configuration-only changes.
 
 Each release includes standalone installers, `aerosentinel-APP.tar.gz` bundles containing `install.sh` and `update.sh`, and matching `.sha256` files. CI checks bundle generation and Compose configurations. To exercise packaging locally without publishing:
 

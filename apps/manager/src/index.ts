@@ -318,15 +318,37 @@ async function start() {
     currentMa: z.number().int().nonnegative().nullable(),
   });
   type Battery = z.infer<typeof batterySchema>;
-  const feeds = new Map<
-    string,
-    { socket: WebSocket; status: FeedStatus; updatedAt: string;
-      battery: Battery | null; batteryAt: number }
-  >();
-  app.get("/api/drone/battery", async () => {
-    // The drone page has no station selector. Never mix multiple aircraft.
-    const feed = feeds.size === 1 ? feeds.values().next().value : undefined;
-    return { battery: feed && Date.now() - feed.batteryAt < 3500 ? feed.battery : null };
+  type Feed = {
+    station: string;
+    socket: WebSocket;
+    status: FeedStatus;
+    updatedAt: string;
+    battery: Battery | null;
+    batteryAt: number;
+  };
+  let feed: Feed | undefined;
+  app.get("/api/drone/battery", async () => ({
+    battery: feed && Date.now() - feed.batteryAt < 3500 ? feed.battery : null,
+  }));
+  async function listGroundStations(user: User) {
+    if (user.role === "reviewer") return [];
+    const { rows } = await db.query(
+      `SELECT station_id, password_hash IS NOT NULL AS enrolled, enrollment_expires
+       FROM ground_stations
+       WHERE password_hash IS NOT NULL OR enrollment_expires > now()
+       ORDER BY station_id`,
+    );
+    return rows;
+  }
+  app.get("/api/ground-stations", async (req) => {
+    const stations = await listGroundStations(req.user);
+    return {
+      connected: !!feed,
+      stations: stations.map((row) => ({
+        ...row,
+        online: feed?.station === "station-" + row.station_id,
+      })),
+    };
   });
   async function dashboard(user: User) {
     const nodes = await db.query(
@@ -338,23 +360,13 @@ async function start() {
       (SELECT json_agg(json_build_object('asset_id',asset_id,'state',state)) FROM assets WHERE incident_id=i.id) assets,
       (SELECT json_agg(r ORDER BY r.id DESC) FROM revisions r WHERE incident_id=i.id) history
       FROM incidents i ORDER BY id DESC LIMIT 100`);
-    const groundStations =
-      user.role !== "reviewer"
-        ? (
-            await db.query(
-              `SELECT station_id, password_hash IS NOT NULL AS enrolled, enrollment_expires
-           FROM ground_stations ORDER BY station_id`,
-            )
-          ).rows
-        : [];
+    const groundStations = await listGroundStations(user);
     return {
       groundStations,
       user,
-      feeds: [...feeds.entries()].map(([station, { status, updatedAt }]) => ({
-        station,
-        status,
-        updatedAt,
-      })),
+      feeds: feed ? [{
+        station: feed.station, status: feed.status, updatedAt: feed.updatedAt,
+      }] : [],
       connected: broker.connected,
       groundPath,
       nodes: nodes.rows,
@@ -429,7 +441,7 @@ async function start() {
           route === "/api/nodes" && req.method === "POST" ? "Sensor registered" : "Sensor updated");
       if (req.routeOptions.url === "/api/ground-stations/:station/revoke") {
         const { station } = req.params as { station: string };
-        feeds.get("station-" + station)?.socket.close(1008, "Station revoked");
+        if (feed?.station === "station-" + station) feed.socket.close(1008, "Station revoked");
       }
     }
   });
@@ -448,21 +460,23 @@ async function start() {
         const [, user, password] = credentials;
         if (!(await authenticateStation(user, password)))
           return res.code(401).send();
+        if (feed) return res.code(409).send({ error: "Ground station already connected" });
         req.user = { username: user, role: "reviewer", admin: false };
       },
     },
     (socket, req) => {
       const station = req.user.username;
-      const previous = feeds.get(station);
-      if (previous) previous.socket.close(1000, "Replaced");
-      const entry = {
+      // Two upgrades may pass preValidation before either handler takes the slot.
+      if (feed) return socket.close(1008, "Ground station already connected");
+      const entry: Feed = {
+        station,
         socket,
         status: "off" as FeedStatus,
         battery: null as Battery | null,
         batteryAt: 0,
         updatedAt: new Date().toISOString(),
       };
-      feeds.set(station, entry);
+      feed = entry;
       let timeout: ReturnType<typeof setTimeout>;
       const arm = () => {
         clearTimeout(timeout);
@@ -494,8 +508,7 @@ async function start() {
       socket.on("error", () => socket.terminate());
       socket.on("close", () => {
         clearTimeout(timeout);
-        if (feeds.get(station) !== entry) return;
-        feeds.delete(station);
+        if (feed === entry) feed = undefined;
       });
     },
   );
@@ -523,7 +536,7 @@ async function start() {
     notify("incidents", "Incident #" + id + " updated", id);
     return {};
   });
-  mediaAccess(app, broker);
+  mediaAccess(app, broker, (station) => feed?.station === station);
   incidentRoutes(app);
   recordingRoutes(app);
   groundAccess(app, pin, groundPath);

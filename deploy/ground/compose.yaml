@@ -1,6 +1,23 @@
 name: aerosentinel-ground
 services:
+  mavp2p:
+    image: bluenviron/mavp2p:1.3.4
+    restart: unless-stopped
+    user: "1000:1000"
+    group_add: ["${RADIO_GID}"]
+    devices:
+      - "${RADIO_DEVICE}:/dev/radio:rw"
+    # The router heartbeat lets PX4 discover this link even without QGC.
+    command:
+      - --streamreq-disable
+      - --hb-version=2
+      - serial:/dev/radio:${RADIO_BAUD}
+      - udpc:127.0.0.1:14551
+      - udps:0.0.0.0:14550
+    ports:
+      - "127.0.0.1:14552:14550/udp"
   ground:
+    network_mode: service:mavp2p
     image: ${GROUND_IMAGE:?Load release.env}
     restart: unless-stopped
     group_add:
@@ -8,6 +25,8 @@ services:
     devices:
       - "${VIDEO_DEVICE}:/dev/video0:rw"
     environment:
+      COMPANION_BIND: 127.0.0.1
+      MAV_SYSTEM: ${MAV_SYSTEM}
       FPV_PUBLISH_ENABLED: ${FPV_PUBLISH_ENABLED}
       WHIP_URL: ${WHIP_URL:?Set WHIP_URL}
       MEDIA_PUBLISH_USERNAME: ${MEDIA_PUBLISH_USERNAME:-ground-station}

@@ -1,65 +1,37 @@
-"""Optional single-aircraft telemetry listener for an isolated network."""
+"""Receive only the onboard computer's MAVLink battery reports from mavp2p."""
 import asyncio
-import json
 import logging
-import math
+import os
+
+from battery import decode, mav
 
 log = logging.getLogger(__name__)
 
 
-def valid(data):
-    if not isinstance(data, dict) or data.keys() - {"battery"} != {
-        "v", "armed", "nav", "failsafe", "landed", "position"
-    } or data["v"] != 1:
-        return False
-    for key in ("armed", "failsafe", "landed"):
-        if data[key] is not None and type(data[key]) is not bool:
-            return False
-    battery = data.get("battery")
-    if battery is not None:
-        if not isinstance(battery, dict) or battery.keys() != {"percent", "currentMa"}:
-            return False
-        for key, maximum in (("percent", 100), ("currentMa", 2**53 - 1)):
-            value = battery[key]
-            if value is not None and (type(value) is not int or not 0 <= value <= maximum):
-                return False
-    nav = data["nav"]
-    if nav is not None and (type(nav) is not int or not 0 <= nav <= 255):
-        return False
-    pos = data["position"]
-    return pos is None or (
-        isinstance(pos, list) and len(pos) == 4
-        and all(type(x) in (int, float) and math.isfinite(x) for x in pos)
-        and abs(pos[0]) <= 90 and abs(pos[1]) <= 180 and pos[3] >= 0
-    )
-
-
 class Companion(asyncio.DatagramProtocol):
-    latest = None
-    expiry = None
+    def __init__(self):
+        self.system = int(os.getenv("MAV_SYSTEM", "1"))
+        self.latest = None
+        self.expiry = None
 
     def datagram_received(self, packet, addr):
-        if len(packet) > 512:
-            return
-        try:
-            data = json.loads(packet)
-            if not valid(data):
-                return
-        except (ValueError, OverflowError, RecursionError):
-            return
-        state = {key: data[key] for key in ("armed", "landed", "nav", "failsafe")}
-        state["position_available"] = data["position"] is not None
-        if self.latest is None or self.state != state:
-            log.info("Companion telemetry %s", state)
-        self.latest = data
-        self.state = state
-        if self.expiry:
-            self.expiry.cancel()
-        self.expiry = asyncio.get_running_loop().call_later(3, self.expire)
+        # mavp2p emits complete frames. Discard partial frames at datagram boundaries.
+        parser = mav.MAVLink(None)
+        parser.robust_parsing = True
+        for msg in parser.parse_buffer(packet) or ():
+            reading = decode(msg, self.system)
+            if reading is None:
+                continue
+            if self.latest is None:
+                log.info("Companion battery reports received")
+            self.latest = reading
+            if self.expiry:
+                self.expiry.cancel()
+            self.expiry = asyncio.get_running_loop().call_later(3, self.expire)
 
     def expire(self):
-        self.latest = None
-        log.warning("Companion link lost")
+        self.latest = self.expiry = None
+        log.warning("Companion battery reports expired")
 
     def connection_lost(self, exc):
         if self.expiry:

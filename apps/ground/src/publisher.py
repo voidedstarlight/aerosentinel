@@ -20,27 +20,59 @@ from websockets.exceptions import WebSocketException
 log = logging.getLogger(__name__)
 
 
-async def report_status(endpoint, tls, auth, current_status, changed, companion):
+async def session(socket, companion):
+    changed = asyncio.Event()
+    state = "off"
+
+    def report(status):
+        nonlocal state
+        state = status
+        changed.set()
+
+    async def capture():
+        try:
+            await publish(report)
+        except Exception:
+            log.exception("FPV publishing interrupted")
+            report("interrupted")
+
+    async def send_reports():
+        while True:
+            changed.clear()
+            payload = {"status": state}
+            if companion:
+                payload["battery"] = companion.latest
+            await socket.send(json.dumps(payload))
+            try:
+                await asyncio.wait_for(changed.wait(), timeout=1 if companion else 15)
+            except TimeoutError:
+                pass
+
+    # Only the station holding the manager connection can publish FPV.
+    tasks = [asyncio.create_task(send_reports()), asyncio.create_task(socket.wait_closed())]
+    if os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true":
+        tasks.append(asyncio.create_task(capture()))
+    try:
+        done, _ = await asyncio.wait(tasks[:2], return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def report_status(endpoint, tls, auth, companion):
     url = endpoint.copy_with(scheme="wss", path="/api/ground/socket", query=None, fragment=None)
     basic = base64.b64encode(":".join(auth).encode()).decode()
     while True:
         try:
             async with connect(str(url), ssl=tls, proxy=None, open_timeout=5,
                                additional_headers={"Authorization": "Basic " + basic}) as socket:
-                while True:
-                    changed.clear()
-                    report = {"status": current_status()}
-                    if companion and companion.latest:
-                        report["battery"] = companion.latest.get("battery")
-                    await socket.send(json.dumps(report))
-                    try:
-                        await asyncio.wait_for(changed.wait(), timeout=1 if companion else 15)
-                    except TimeoutError:
-                        pass
+                await session(socket, companion)
         except (OSError, TimeoutError, WebSocketException) as error:
             log.warning("Ground status connection unavailable: %s", error)
-            await asyncio.sleep(3)
-
+        await asyncio.sleep(3)
 
 
 async def publish(report):
@@ -69,7 +101,6 @@ async def publish(report):
     ])
 
     stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
     report("starting")
     log.info("Opening %s at 1920x1080, 30 fps", device)
     with subprocess.Popen(capture, stdout=subprocess.PIPE) as encoder:
@@ -77,8 +108,6 @@ async def publish(report):
             stop.set()
             encoder.kill()
 
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.add_signal_handler(sig, stop_capture)
         try:
             try:
                 source = await asyncio.to_thread(
@@ -97,8 +126,6 @@ async def publish(report):
                 source.video.stop()
         finally:
             stop_capture()
-            for sig in (signal.SIGTERM, signal.SIGINT):
-                loop.remove_signal_handler(sig)
 
 
 async def run():
@@ -108,36 +135,17 @@ async def run():
     tls = ssl.create_default_context(cafile=os.environ["CAMPUS_CA"])
     auth = (os.getenv("MEDIA_PUBLISH_USERNAME", "ground-station"),
             os.environ["MEDIA_PUBLISH_PASSWORD"])
-    changed = asyncio.Event()
-    state = "off"
-
-    def report(status):
-        nonlocal state
-        state = status
-        changed.set()
-
     stop = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         asyncio.get_running_loop().add_signal_handler(sig, stop.set)
     listener = companion = None
     if host := os.getenv("COMPANION_BIND"):
         listener, companion = await asyncio.get_running_loop().create_datagram_endpoint(
-            Companion, local_addr=(host, int(os.getenv("COMPANION_PORT", "14660")))
+            Companion, local_addr=(host, int(os.getenv("COMPANION_PORT", "14551")))
         )
-    reporter = asyncio.create_task(report_status(endpoint, tls, auth, lambda: state, changed, companion))
+    reporter = asyncio.create_task(report_status(endpoint, tls, auth, companion))
     try:
-        if os.getenv("FPV_PUBLISH_ENABLED", "false").lower() == "true":
-            try:
-                await publish(report)
-            except Exception:
-                log.exception("FPV publishing interrupted")
-                report("interrupted")
-                for sig in (signal.SIGINT, signal.SIGTERM):
-                    asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-                await stop.wait()
-        else:
-            log.info("Ground station ready. FPV publishing is disabled.")
-            await stop.wait()
+        await stop.wait()
     finally:
         if listener:
             listener.close()

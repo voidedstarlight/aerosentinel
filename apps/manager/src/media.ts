@@ -11,7 +11,7 @@ export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv"
 const secret = () => randomBytes(32).toString("hex");
 const now = () => Math.floor(Date.now() / 1000);
 
-export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
+export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected: (station: string) => boolean) {
   type Viewer = {
     fps: z.infer<typeof streamFps>;
     expires: number;
@@ -149,7 +149,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient) {
       const grant = grants.get(password);
       if (user === "viewer" && grant?.path === path && grant.expires > now())
         return res.code(204).send();
-    } else if (path === groundPath ? await authenticateStation(user, password)
+    } else if (path === groundPath ? await authenticateStation(user, password) && connected(user)
       : user === "source" && lease && lease.expires > now() && password === lease.token) {
       return res.code(204).send();
     }
