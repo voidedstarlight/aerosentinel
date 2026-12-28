@@ -175,7 +175,7 @@ async def run():
         listener, companion = await asyncio.get_running_loop().create_datagram_endpoint(
             Companion, local_addr=(host, int(os.getenv("COMPANION_PORT", "14551")))
         )
-    if companion and os.getenv("APPROVED_ROUTES") not in (None, "", "{}"):
+    if companion:
         from missions import Flights
         companion.flights = Flights(companion)
     reporter = asyncio.create_task(report_status(endpoint, tls, auth, companion))

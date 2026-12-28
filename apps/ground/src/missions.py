@@ -1,10 +1,8 @@
-"""Single aircraft, supervised, pre-approved straight routes only."""
+"""Supervised single-aircraft HITL missions."""
 
 import asyncio
-import json
 import logging
 import math
-import os
 import time
 from datetime import datetime
 from uuid import UUID
@@ -51,7 +49,6 @@ async def first(stream):
 class Flights:
     def __init__(self, radio):
         self.radio = radio
-        self.routes = json.loads(os.getenv("APPROVED_ROUTES") or "{}")
         self.vehicle = System()
         self.task = self.status = None
         self.connected = False
@@ -64,11 +61,12 @@ class Flights:
         self.status = dict(mission_id=job["mission_id"], state="preparing")
         self.task = asyncio.create_task(self.run(job))
 
+    def require_hitl(self):
+        if not self.radio.fresh("hitl"):
+            raise RuntimeError("Missing fresh PX4 HITL heartbeat")
+
     async def prepare(self, job):
         target = (job["target"]["latitude"], job["target"]["longitude"])
-        route = self.routes[job["sensor_id"]]
-        if list(target) != route["target"]:
-            raise ValueError("Destination outside approved route")
         drone = self.vehicle
         if not self.connected:
             await drone.connect(system_address="udpin://127.0.0.1:14553")
@@ -91,8 +89,7 @@ class Flights:
             raise RuntimeError("Aircraft not ready")
         position = await first(telemetry.position())
         origin = position.latitude_deg, position.longitude_deg
-        if not distance_m(*origin, *route["origin"]) <= 2:
-            raise ValueError("Unexpected launch site")
+        self.require_hitl()
         items = plan(origin, target)
         await drone.mission_raw.upload_mission(items)
         actual = await drone.mission_raw.download_mission()
@@ -126,6 +123,7 @@ class Flights:
     async def run(self, job):
         try:
             await asyncio.wait_for(self.prepare(job), 50)
+            self.require_hitl()
         except Exception:
             logging.exception("Flight preparation failed")
             self.status["state"] = "failed"

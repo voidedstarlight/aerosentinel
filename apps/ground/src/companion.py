@@ -92,7 +92,9 @@ class Companion(asyncio.DatagramProtocol):
                 if reading is not None:
                     self.battery("companion", reading)
                 continue
-            if msg.get_type() == "BATTERY_STATUS" and msg.id == 0:
+            if msg.get_type() == "HEARTBEAT":
+                self.record("hitl", bool(msg.base_mode & mav.MAV_MODE_FLAG_HIL_ENABLED))
+            elif msg.get_type() == "BATTERY_STATUS" and msg.id == 0:
                 self.battery("battery", {
                     "voltageMv": pack_voltage(msg),
                     "percent": msg.battery_remaining if 0 <= msg.battery_remaining <= 100 else None,

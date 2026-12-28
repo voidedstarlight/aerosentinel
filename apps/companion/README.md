@@ -102,18 +102,12 @@ edit the plan in QGroundControl during dispatch or execution.
    Only the recorder receives these credentials. Export LOITER_DEVICE before
    installation to override Canon Digital Camera discovery in /dev/v4l/by-id. Verify 1280x720 at
    25 fps with FFmpeg. Only the monitor owns the UART.
-3. On the ground station set APPROVED_ROUTES to a single-quoted JSON object
-   mapping each sensor ID to an object with origin and target arrays in
-   latitude, longitude order. Leave it empty to disable dispatch. The launch
-   must be within 2 m of the approved origin and the target must match exactly.
-   For example, the following uses fictitious simulator coordinates.
-
-       APPROVED_ROUTES='{"sim":{"origin":[0.1,0.1],"target":[0.101,0.101]}}'
-
-4. Restart the configured services. Before authorizing a real route, verify
-   the entire outbound and return corridor, terrain, geofence and landing
-   site at 15 m relative to PX4 home. Test first with PX4 SITL. Verify the
-   MissionRaw plan, 65 s hold, return waypoint and landing. Check both
+3. Use this build for supervised PX4 HITL only. Set the simulator home
+   near the test sensor. Each dispatch uses the current PX4 position for
+   takeoff, return and landing, and the manager's sensor coordinates for
+   observation. Ground performs no route validation. A fresh autopilot
+   heartbeat with the HIL flag is required before upload and arming.
+4. Verify the MissionRaw plan, 65 s hold, return waypoint and landing. Check both
    forwarded TUNNEL messages (ASA1 assignment and ASR1 readiness) and
    mission readback. Ensure TELEM2 streams GLOBAL_POSITION_INT more than
    once per second, MISSION_CURRENT at least once per second, HEARTBEAT

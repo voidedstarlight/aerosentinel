@@ -17,6 +17,8 @@ sys.path.extend([str(root / "packages/telemetry"), str(root / "apps/ground/src")
 from battery import mav, COMPONENT
 from flight import ASSIGN, tunnel, distance_m
 from monitor import Monitor
+from companion import Companion
+from datetime import datetime, timezone
 from missions import Flights, LandedState, plan
 from unittest.mock import AsyncMock, patch
 
@@ -94,6 +96,56 @@ def test_flight(directory):
     assert trigger.with_suffix(".landed").exists()
 
 
+def heartbeat(radio, enabled):
+    sender = mav.MAVLink(None, srcSystem=radio.system, srcComponent=1)
+    mode = mav.MAV_MODE_FLAG_HIL_ENABLED if enabled else 0
+    packet = sender.heartbeat_encode(2, 12, mode, 0, 3).pack(sender)
+    radio.datagram_received(packet, ("127.0.0.1", 14551))
+
+
+async def check_dynamic_plan():
+    radio = Companion()
+    radio.changed = asyncio.Event()
+    flights = Flights(radio)
+    flights.connected = True
+    mission = SimpleNamespace(upload_mission=AsyncMock(), download_mission=AsyncMock())
+
+    async def sample(value):
+        yield value
+
+    telemetry = SimpleNamespace(
+        health=lambda: sample(SimpleNamespace(
+            is_global_position_ok=True, is_home_position_ok=True, is_armable=True)),
+        armed=lambda: sample(False),
+        in_air=lambda: sample(False),
+        position=lambda: sample(position),
+    )
+    flights.vehicle = SimpleNamespace(telemetry=telemetry, mission_raw=mission)
+    for n in (1, 2):
+        origin = (47 + n / 100, 8.0)
+        position = SimpleNamespace(latitude_deg=origin[0], longitude_deg=origin[1])
+        target = (origin[0], 8 + n / 1000)
+        key = uuid.uuid4()
+        job = dict(mission_id=str(key), sensor_id="new-sensor",
+                   requested_at=datetime.now(timezone.utc).isoformat(),
+                   target=dict(latitude=target[0], longitude=target[1]))
+        radio.record("ready", key.bytes)
+        heartbeat(radio, True)
+        mission.download_mission.return_value = plan(origin, target)
+        await flights.prepare(job)
+        items = mission.upload_mission.await_args.args[0]
+        assert [(i.x, i.y) for i in items] == [
+            (round(lat * 1e7), round(lon * 1e7))
+            for lat, lon in (origin, target, origin, origin)
+        ]
+    heartbeat(radio, False)
+    flights.status = {}
+    with patch("missions.logging.exception"):
+        await flights.run(job)
+    assert flights.status["state"] == "failed"
+    assert mission.upload_mission.await_count == 2
+
+
 async def check_launch():
     async def states():
         assert flights.status["state"] == "unconfirmed"
@@ -101,7 +153,9 @@ async def check_launch():
         assert flights.status["state"] == "flying"
         yield LandedState.ON_GROUND
 
-    flights = Flights(None)
+    radio = Companion()
+    heartbeat(radio, True)
+    flights = Flights(radio)
     flights.prepare = AsyncMock()
     flights.status = {"state": "preparing"}
     flights.vehicle = SimpleNamespace(
@@ -156,4 +210,5 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         test_flight(Path(tmp))
         check_upload(Path(tmp))
+    asyncio.run(check_dynamic_plan())
     asyncio.run(check_launch())
