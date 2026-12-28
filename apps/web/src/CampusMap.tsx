@@ -134,8 +134,10 @@ export function FitSensors({ points, drone }: { points: Point[]; drone: Point | 
 function LocationPin({
   point,
   select,
+  hasOpenIncidents,
 }: {
   point: Point | null;
+  hasOpenIncidents?: boolean;
   select?: (point: Point) => void;
 }) {
   const map = useContext(MapContext);
@@ -152,6 +154,17 @@ function LocationPin({
     return () => subscription.unsubscribe();
   }, [map, select]);
   if (!point) return null;
+  if (hasOpenIncidents != null) {
+    return (
+      <Pin id="location" point={point}>
+        <div
+          role="img"
+          className={"marker " + (hasOpenIncidents ? "alert" : "normal")}
+          aria-label={hasOpenIncidents ? "Sensor with open incidents" : "Sensor with no open incidents"}
+        />
+      </Pin>
+    );
+  }
   return (
     <Pin id="location" point={point} anchor="bottom">
       <MapPin className="sensor-pin" aria-label="Sensor location" />
@@ -159,8 +172,8 @@ function LocationPin({
   );
 }
 
-export function LocationPicker() {
-  const [values, setValues] = useState(["", ""]);
+export function LocationPicker({ initial }: { initial?: Point }) {
+  const [values, setValues] = useState(() => initial?.map(String) ?? ["", ""]);
   const [lng, lat] = values.map((v) => (v === "" ? NaN : Number(v)));
   const point: Point | null =
     Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? [lng, lat] : null;
@@ -204,9 +217,11 @@ export function LocationPicker() {
 
 export function SensorLocation({
   zone,
+  hasOpenIncidents,
   point,
 }: {
   zone: string;
+  hasOpenIncidents?: boolean;
   point: Point;
 }) {
   const [message, setMessage] = useState("");
@@ -232,7 +247,7 @@ export function SensorLocation({
       </div>
       {message && <p role="status">{message}</p>}
       <CampusMap mini>
-        <LocationPin point={point} />
+        <LocationPin point={point} hasOpenIncidents={hasOpenIncidents} />
       </CampusMap>
     </>
   );

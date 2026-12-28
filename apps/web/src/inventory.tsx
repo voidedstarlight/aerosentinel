@@ -475,6 +475,8 @@ export function Registration({
 }) {
   const id = record.device_id;
   const endpoint = "nodes/" + encodeURIComponent(id);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [locating, setLocating] = useState(false);
   const [edit, setEdit] = useState<"device_id" | "zone_id" | "delete" | null>(
     null,
   );
@@ -497,6 +499,17 @@ export function Registration({
         <button disabled={busy} onClick={() => setEdit("zone_id")}>
           Edit zone ID
         </button>
+        <button
+          disabled={busy}
+          onClick={() => {
+            setEdit(null);
+            setError("");
+            dialog.current?.showModal();
+            setLocating(true);
+          }}
+        >
+          Edit coordinates
+        </button>
         {admin && (
           <button
             className="danger"
@@ -507,6 +520,60 @@ export function Registration({
           </button>
         )}
       </div>
+      <dialog
+        ref={dialog}
+        className="connect-sensor"
+        aria-labelledby="coordinates-title"
+        onClose={() => {
+          setLocating(false);
+          setError("");
+        }}
+        onCancel={(e) => {
+          if (busy) e.preventDefault();
+        }}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            setBusy(true);
+            setError("");
+            try {
+              await api(endpoint, {
+                longitude: Number(data.get("longitude")),
+                latitude: Number(data.get("latitude")),
+              }, "PATCH");
+              dialog.current?.close();
+              refresh();
+            } catch (err) {
+              setError(String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <h2 id="coordinates-title">Edit coordinates</h2>
+          {locating && (
+            <LocationPicker
+              initial={
+                record.longitude != null && record.latitude != null
+                  ? [record.longitude, record.latitude]
+                  : undefined
+              }
+            />
+          )}
+          {error && <p role="alert">{error}</p>}
+          <button
+            type="button"
+            className="plain"
+            disabled={busy}
+            onClick={() => dialog.current?.close()}
+          >
+            Cancel
+          </button>{" "}
+          <button disabled={busy}>Save</button>
+        </form>
+      </dialog>
       {edit && (
         <form
           key={edit}
@@ -610,7 +677,7 @@ export function Registration({
         Tokens work once and expire after 15 minutes. Generating a new token
         invalidates the previous one.
       </p>
-      {error && <p role="alert">{error}</p>}
+      {!locating && error && <p role="alert">{error}</p>}
       <button
         disabled={busy}
         onClick={async () => {

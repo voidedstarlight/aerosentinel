@@ -440,6 +440,7 @@ function Website({ user }: { user: Account }) {
                 record.longitude != null && record.latitude != null ? (
                   <SensorLocation
                     zone={record.zone_id}
+                    hasOpenIncidents={record.incidents.length > 0}
                     point={[record.longitude, record.latitude]}
                   />
                 ) : (

@@ -250,6 +250,10 @@ async function start() {
     const token = await devices.manage(device, action);
     return { token: token && pin + "." + token };
   });
+  const positionSchema = z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+  });
   app.route({
     method: ["PUT", "POST"],
     url: "/api/nodes",
@@ -257,10 +261,7 @@ async function start() {
       if (req.user.role === "reviewer")
         return res.code(403).send({ error: "Maintenance access required" });
       const node = nodeSchema
-        .extend({
-          longitude: z.number().min(-180).max(180).optional(),
-          latitude: z.number().min(-90).max(90).optional(),
-        })
+        .extend(positionSchema.partial().shape)
         .refine(
           (n) =>
             (n.longitude != null && n.latitude != null) ||
@@ -303,12 +304,20 @@ async function start() {
     if (req.user.role === "reviewer")
       return res.code(403).send({ error: "Maintenance access required" });
     const { device } = z.object({ device: deviceId }).parse(req.params);
-    const edit = nodeSchema
+    const identity = nodeSchema
       .pick({ device_id: true, zone_id: true })
       .partial()
-      .strict()
-      .parse(req.body);
-    await devices.change(device, edit);
+      .strict();
+    const edit = z.union([identity, positionSchema.strict()]).parse(req.body);
+    if ("longitude" in edit) {
+      const result = await db.query(
+        "UPDATE nodes SET longitude=$2, latitude=$3 WHERE device_id=$1",
+        [device, edit.longitude, edit.latitude],
+      );
+      if (!result.rowCount) return res.code(404).send({ error: "Unknown sensor" });
+    } else {
+      await devices.change(device, edit);
+    }
     return {};
   });
   app.delete("/api/nodes/:device", async (req, res) => {
@@ -322,10 +331,6 @@ async function start() {
   const batterySchema = z.object({
     percent: z.number().int().min(0).max(100).nullable(),
     currentMa: z.number().int().nonnegative().nullable(),
-  });
-  const positionSchema = z.object({
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
   });
   type Battery = z.infer<typeof batterySchema>;
   const serviceVersion = z.string().min(1).max(128);
