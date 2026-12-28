@@ -266,10 +266,40 @@ b,
 .closed {
   color: var(--green);
 }
+.connectivity {
+  white-space: nowrap;
+}
 .dot {
-  width: 0.44rem;
-  margin-right: 0.5em;
-  vertical-align: 0.15em;
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.45em;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: #d63434;
+}
+.dot.online {
+  background: var(--green);
+}
+.mission .service-status .muted {
+  margin-top: 0;
+}
+.service-status {
+  display: grid;
+  grid-template-columns: 12em 6em 1fr;
+  gap: 0.5em;
+  align-items: baseline;
+  margin-bottom: 0.5em;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .service-status {
+    grid-template-columns: 1fr auto;
+  }
+  .service-status .muted {
+    grid-column: 1 / -1;
+  }
 }
 .danger {
   color: white;

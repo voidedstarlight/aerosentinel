@@ -1,3 +1,4 @@
+import { Connectivity } from "./Connectivity";
 import { useEffect, useRef, useState } from "react";
 import { api, type Account } from "./accounts";
 
@@ -85,24 +86,14 @@ export function GroundStations({ user }: { user: Account }) {
 
   return (
     <section>
-      <p className="muted">
-        {loadFailed
-          ? "Ground station status unavailable"
-          : !status
-            ? "Checking ground stations…"
-            : status.connected
-              ? "Ground station online"
-              : "No ground station connected"}
-      </p>
+      {loadFailed && <p className="muted">Ground station list unavailable</p>}
       {user.role !== "reviewer" && (
         <>
           {status?.stations.map((s) => (
             <div className="action" key={s.station_id}>
               <strong>{s.station_id}</strong>
               {s.enrolled
-                ? s.online
-                  ? "Online"
-                  : "Registered · Offline"
+                ? <Connectivity online={s.online} />
                 : pending(s)
                   ? "Awaiting registration"
                   : "Not registered"}

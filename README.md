@@ -130,6 +130,13 @@ Finalized H.264 clips and private retry manifests live under `/data/recordings/<
 
 New sources inherit `recording_type = None`. To opt in, provide a `preview_track` with monotonic nanosecond timestamps and a function that renders BGR pixels and set the appropriate fixed camera capture type. Any source can trigger the node's cameras.
 
+#### Sensor connectivity
+
+Sensor containers report health every five seconds. On a normal stop they publish
+an offline report. For an abrupt disconnect, the broker publishes the MQTT last
+will. If neither message arrives, the manager expires the sensor 15 seconds
+after its last heartbeat. Older sensors keep the 90-second timeout until updated.
+
 ### 4. Ground station
 
 For radio setup and testing, see the [MAVLink companion](apps/companion/README.md).
@@ -148,7 +155,7 @@ Enter the ground radio's local serial speed at the `RADIO_BAUD` prompt. Enter ac
 
 On the ground station, leave the SiK serial port to mavp2p. In QGroundControl disable automatic connection to telemetry radios, disconnect any existing serial link, then add a **UDP** link in **Application Settings → Comm Links**. Choose a free local listening port (for example 14553) and add **`127.0.0.1:14552`** as the target host and port. Save and connect. Port 14552 is the host port Docker forwards to mavp2p. Port 14551 is internal to the ground publisher.
 
-The Drone page shows battery charge, current and live GPS coordinates. Its map follows the aircraft. The main map includes the drone alongside registered sensors. Both maps hide the drone when the GPS fix is lost or telemetry expires. Telemetry works independently of video and QGroundControl.
+The Drone page shows separate companion and ground station status lines with their service versions. It also shows battery charge, current and live GPS coordinates. Its map follows the aircraft. The main map includes the drone alongside registered sensors. Both maps hide the drone when the GPS fix is lost or telemetry expires. Telemetry works independently of video and QGroundControl.
 
 Opening the Drone page requests 1920×1080 H.264 over MediaMTX using WHIP and WHEP. Allow UDP 8189 to the manager. The shared stream uses the highest active request (0.2, 2 or 8 fps) and stops when the last 30-second viewer lease expires. Set `FPV_PUBLISH_ENABLED=false` in `.env` and run `./start.sh` to disable capture while keeping telemetry.
 

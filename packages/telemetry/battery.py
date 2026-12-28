@@ -27,3 +27,20 @@ def decode(msg, system):
         return None
     return {"percent": None if percent == -1 else percent,
             "currentMa": None if current == -1 else current * 10}
+
+
+def service_report(version):
+    """A separate presence frame keeps service status independent of the battery."""
+    payload = b"ASV1" + version.encode("ascii")[:124]
+    return mav.MAVLink_tunnel_message(0, 0, 0, len(payload), payload.ljust(128, b"\0"))
+
+
+def service_version(msg, system):
+    if (msg.get_type() != "TUNNEL" or msg.get_srcSystem() != system
+            or msg.get_srcComponent() != COMPONENT or msg.payload_type != 0
+            or msg.target_system or msg.target_component or not 4 < msg.payload_length <= 128):
+        return None
+    data = bytes(msg.payload[:msg.payload_length])
+    if data.startswith(b"ASV1") and all(33 <= c <= 126 for c in data[4:]):
+        return data[4:].decode("ascii")
+    return None

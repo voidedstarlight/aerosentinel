@@ -174,7 +174,7 @@ export function deviceAccess(client: MqttClient) {
         await command("enableClient", { username });
       }
       await tx.query(
-        `UPDATE nodes SET enabled=true, enrolled_at=now(),system_info=NULL,sources='[]',last_seen=NULL,pending=NULL,
+        `UPDATE nodes SET enabled=true, enrolled_at=now(),system_info=NULL,sources='[]',health_until=NULL,last_seen=NULL,pending=NULL,
         token_hash=NULL,token_expires=NULL WHERE device_id=$1`,
         [username],
       );
@@ -201,7 +201,7 @@ export function deviceAccess(client: MqttClient) {
       if (edit) {
         await tx.query(
           `UPDATE nodes SET device_id=$2, zone_id=$3, enrolled_at=NULL,
-           last_seen=NULL, system_info=NULL, sources='[]', pending=NULL,
+           health_until=NULL,last_seen=NULL, system_info=NULL, sources='[]', pending=NULL,
            token_hash=NULL, token_expires=NULL WHERE device_id=$1`,
           [username, id, zone],
         );

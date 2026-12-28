@@ -1,10 +1,10 @@
-"""Observe one PX4 vehicle. Only fresh battery reports leave this process."""
+"""Observe one PX4 vehicle. Only battery and service reports leave this process."""
 import logging
 import os
 import time
 
 import serial
-from battery import COMPONENT, encode, mav
+from battery import COMPONENT, encode, mav, service_report
 
 
 class Monitor:
@@ -13,7 +13,8 @@ class Monitor:
         self.link = mav.MAVLink(uart, srcSystem=system, srcComponent=COMPONENT)
         self.link.robust_parsing = True
         self.samples = {}
-        self.last_sent = -float("inf")
+        self.last_sent = self.last_status = -float("inf")
+        self.version = os.getenv("COMPANION_VERSION") or "local"
 
     def receive(self, data, now):
         for msg in self.link.parse_buffer(data) or ():
@@ -31,6 +32,10 @@ class Monitor:
         for kind, (at, _) in list(self.samples.items()):
             if now - at >= 3:
                 del self.samples[kind]
+
+        if "HEARTBEAT" in self.samples and now - self.last_status >= 2:
+            self.link.send(service_report(self.version))
+            self.last_status = now
 
         # Coalesce bursts. Never retransmit an old sample or echo flight commands.
         if "BATTERY_STATUS" in self.samples and now - self.last_sent >= 1:

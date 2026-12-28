@@ -323,6 +323,8 @@ async function start() {
     longitude: z.number().min(-180).max(180),
   });
   type Battery = z.infer<typeof batterySchema>;
+  const serviceVersion = z.string().min(1).max(128);
+  const companionSchema = z.object({ online: z.boolean(), version: serviceVersion.nullable() });
   type Feed = {
     station: string;
     socket: WebSocket;
@@ -330,6 +332,8 @@ async function start() {
     updatedAt: string;
     battery: Battery | null;
     position: z.infer<typeof positionSchema> | null;
+    groundVersion: string | null;
+    companion: z.infer<typeof companionSchema> | null;
     telemetryAt: number;
   };
   let feed: Feed | undefined;
@@ -358,7 +362,12 @@ async function start() {
   });
   function telemetry() {
     const fresh = feed && Date.now() - feed.telemetryAt < 3500 ? feed : null;
-    return { battery: fresh?.battery ?? null, position: fresh?.position ?? null };
+    return {
+      battery: fresh?.battery ?? null,
+      position: fresh?.position ?? null,
+      ground: { online: !!fresh, version: fresh?.groundVersion ?? null },
+      companion: fresh?.companion ?? { online: false, version: null },
+    };
   }
   app.get("/api/drone/battery", async () => ({ battery: telemetry().battery }));
   app.get("/api/drone/telemetry", async (_, reply) => {
@@ -381,7 +390,7 @@ async function start() {
       connected: !!feed,
       stations: stations.map((row) => ({
         ...row,
-        online: feed?.station === "station-" + row.station_id,
+        online: telemetry().ground.online && feed?.station === "station-" + row.station_id,
       })),
     };
   });
@@ -420,7 +429,7 @@ async function start() {
   app.get("/api/sensors", async () => {
     const { rows } = await db.query(`
       SELECT device_id, zone_id, host(ip) AS ip, longitude, latitude, enabled, enrolled_at, system_info, sources,
-        COALESCE(last_seen > now() - interval '90 seconds', false) AS recent,
+        COALESCE(health_until > now(), false) AS recent,
         ARRAY(SELECT id FROM incidents i WHERE i.device_id=n.device_id
               AND status <> 'Closed' AND observation->>'mock' IS DISTINCT FROM 'true'
               ORDER BY id DESC) AS incidents
@@ -509,6 +518,8 @@ async function start() {
         status: "off" as FeedStatus,
         battery: null as Battery | null,
         position: null,
+        groundVersion: null,
+        companion: null,
         telemetryAt: 0,
         updatedAt: new Date().toISOString(),
       };
@@ -534,12 +545,16 @@ async function start() {
             status: z.enum(["off", "starting", "live", "interrupted"]),
             battery: batterySchema.nullish(),
             position: positionSchema.nullish(),
+            groundVersion: serviceVersion.optional(),
+            companion: companionSchema.optional(),
           })
           .safeParse(message);
         if (!report.success) return socket.close(1008, "Invalid feed report");
         arm();
         entry.battery = report.data.battery ?? null;
         entry.position = report.data.position ?? null;
+        entry.groundVersion = report.data.groundVersion ?? null;
+        entry.companion = report.data.companion ?? null;
         entry.telemetryAt = Date.now();
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;

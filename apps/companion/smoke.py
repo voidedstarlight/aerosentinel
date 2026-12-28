@@ -47,6 +47,7 @@ async def main():
     for bad in (sample(80, 1, system=2), frame[:-1], frame[:-1] + bytes([frame[-1] ^ 1])):
         ground.datagram_received(bad, None)
     assert ground.latest is None
+    assert ground.service == {"online": True, "version": None}
     def gps(fix, lat=465123456, system=1):
         link = mav.MAVLink(None, srcSystem=system, srcComponent=1)
         return link.gps_raw_int_encode(100, fix, lat, -1201234567, 0, 0, 0, 0, 0, 10).pack(link)
@@ -62,7 +63,16 @@ async def main():
     await asyncio.sleep(3.1)
     ground.datagram_received(sample(0, 0), None)
     assert ground.position is None and ground.latest["percent"] == 0
-    print("Battery relay, direct SiK, GPS fix, filtering and expiry passed")
+    assert not ground.service["online"]  # Direct PX4 data does not prove Pi presence.
+    pi.version = "v1.2.3"
+    source = mav.MAVLink(None, srcSystem=1, srcComponent=1)
+    heartbeat = source.heartbeat_encode(2, 12, 0, 0, 3).pack(source)
+    pi.receive(heartbeat, 10)
+    ground.datagram_received(uart.getvalue(), None)
+    assert ground.service == {"online": True, "version": "v1.2.3"}
+    ground.connection_lost(None)
+    assert not ground.service["online"]
+    print("Battery relay, direct SiK, GPS, companion version and expiry passed")
 
 
 if __name__ == "__main__":

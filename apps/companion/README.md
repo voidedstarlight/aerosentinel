@@ -1,9 +1,9 @@
 # MAVLink companion
 
-The Pi observes PX4 on a dedicated UART. Its only outgoing frames are battery
-reports. It never requests streams, changes parameters, arms, or controls flight.
+The Pi observes PX4 on a dedicated UART. It sends battery and service
+version reports. It never requests streams, changes parameters, arms, or controls flight.
 Mode and system status are raw MAVLink values. The local journal logs state
-changes without coordinates. Only battery data goes to the ground app.
+changes without coordinates.
 
 ## Pixhawk 6C and Pi
 
@@ -42,6 +42,12 @@ second it sends a broadcast TUNNEL from component 191 containing ASB1,
 signed percent and little-endian signed centiamps. Negative readings mean
 unknown. The wrapper avoids injecting external battery measurements into PX4.
 IDs and CRCs filter traffic but do not authenticate the radio sender.
+
+While receiving Pixhawk heartbeats, the companion reports its release version
+every two seconds using an ASV1 TUNNEL frame. Ground considers the companion
+online for six seconds after a service or companion battery report. Direct
+Pixhawk messages alone cannot establish companion presence. Both versions
+come from release.env. A source checkout defaults to local.
 
 Ground prefers the Pi's battery report and falls back to PX4 BATTERY_STATUS
 for battery 0. GPS_RAW_INT comes directly from the Pixhawk over the same SiK

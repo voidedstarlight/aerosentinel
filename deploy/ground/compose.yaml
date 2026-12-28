@@ -25,6 +25,7 @@ services:
     devices:
       - "${VIDEO_DEVICE}:/dev/video0:rw"
     environment:
+      GROUND_VERSION: ${GROUND_VERSION:-local}
       COMPANION_BIND: 127.0.0.1
       MAV_SYSTEM: ${MAV_SYSTEM}
       FPV_PUBLISH_ENABLED: ${FPV_PUBLISH_ENABLED}

@@ -9,9 +9,6 @@ import { ArrowLeft, Target } from "lucide-react";
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
 }
-export function Dot() {
-  return <img className="dot" alt="" src="/assets/online.svg" />;
-}
 export function Token() {
   const [show, set] = useState(false);
   return (

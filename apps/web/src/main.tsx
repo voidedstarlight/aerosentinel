@@ -1,3 +1,4 @@
+import { Connectivity, ServiceStatus, type Service } from "./Connectivity";
 import { GroundStations } from "./GroundStations";
 import { Severity } from "./Severity";
 import { onNotice } from "./updates";
@@ -24,7 +25,7 @@ import {
 import { ArrowLeft, Menu, X, LogOut } from "lucide-react";
 import { api, AccountForm, Settings, type Account } from "./accounts";
 import { incidents, sensors, type Incident, type Sensor } from "./mock";
-import { Missions, Details, Status, Camera, Dot, Token } from "./panels";
+import { Missions, Details, Status, Camera, Token } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
@@ -83,15 +84,17 @@ function ChangeNotice({ go }: { go: (url: string) => void }) {
 }
 
 type Telemetry = {
+  ground: Service;
+  companion: Service;
   battery: { percent: number | null; currentMa: number | null } | null;
   position: { longitude: number; latitude: number } | null;
 };
 
 function useTelemetry(active: boolean) {
-  const [reading, setReading] = useState<Telemetry | null>(null);
+  const [reading, setReading] = useState<Telemetry | null>();
   useEffect(() => {
     if (!active) {
-      setReading(null);
+      setReading(undefined);
       return;
     }
     const controller = new AbortController();
@@ -263,7 +266,6 @@ function Website({ user }: { user: Account }) {
               </h1>
               {record ? (
                 <p className="muted">
-                  {record.online && <Dot />}
                   {sensorStatus(record)}  |  {record.zone_id}  |  {record.ip}
                   {record.metrics && (
                     <>  |  Up {uptime(record.metrics.host_uptime_seconds)}</>
@@ -292,8 +294,7 @@ function Website({ user }: { user: Account }) {
               ) : (
                 sensor && (
                   <p className="muted">
-                    <Dot />
-                    {sensor.archived ? "Archived" : "Online"}  | {" "}
+                    {sensor.archived ? "Archived" : <Connectivity online />}  | {" "}
                     {sensor.sources}  |  Up {sensor.uptime} days
                     <br />
                     172.20.1.82  |  Software version {sensor.version}
@@ -430,6 +431,8 @@ function Website({ user }: { user: Account }) {
         <div className={mission ? "columns mission" : "columns"}>
           <div>
             <h1>Drone {mission ? "on Mission" : "on Standby"}</h1>
+            <ServiceStatus name="Companion computer" service={telemetry && telemetry.companion} />
+            <ServiceStatus name="Ground station" service={telemetry && telemetry.ground} />
             <GroundStations user={user} />
             {mission ? (
               <>

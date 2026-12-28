@@ -95,7 +95,7 @@ class Node:
     def health(self):
         count = self.db.execute("SELECT COUNT(*) FROM pending WHERE device=?",
                                 (self.config.device,)).fetchone()[0]
-        return {"device_id": self.config.device, "observed_at": timestamp(),
+        return {"device_id": self.config.device, "run_id": self.run_id, "observed_at": timestamp(),
                 "mqtt_connected": self.connected, "pending": count}
 
     def info(self):
@@ -163,7 +163,7 @@ class Node:
         while True:
             if time.monotonic() >= heartbeat:
                 await client.publish(self.topic + "/health", json.dumps(self.health()), qos=1)
-                heartbeat = time.monotonic() + 30
+                heartbeat = time.monotonic() + 5
             if not await self.publish_next(client):
                 await asyncio.sleep(0.5)
 
@@ -189,7 +189,8 @@ class Node:
                 async with aiomqtt.Client(
                     self.config.host, self.config.port, identifier=self.config.device,
                     username=self.config.device, password=self.config.password,
-                    protocol=aiomqtt.ProtocolVersion.V5, tls_context=tls,
+                    protocol=aiomqtt.ProtocolVersion.V5, tls_context=tls, keepalive=8,
+                    will=aiomqtt.Will(self.topic + "/health", json.dumps(self.health()), qos=1),
                 ) as client:
                     await client.subscribe(self.topic + "/acks", qos=1)
                     reasons = await client.subscribe(self.topic + "/commands", qos=1)
@@ -203,6 +204,12 @@ class Node:
                             tasks.create_task(self.publish_metrics(client))
                     finally:
                         self.connected = False
+                        # Clean disconnects suppress the broker's last will.
+                        try:
+                            async with asyncio.timeout(1):
+                                await client.publish(self.topic + "/health", json.dumps(self.health()), qos=1)
+                        except (TimeoutError, aiomqtt.MqttError, OSError):
+                            pass
             except* (aiomqtt.MqttError, OSError) as errors:
                 logging.warning("MQTT unavailable, retrying in 5s: %r", errors)
             await asyncio.sleep(5)

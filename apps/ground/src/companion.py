@@ -4,7 +4,7 @@ import logging
 import os
 import time
 
-from battery import decode, mav
+from battery import decode, mav, service_version
 
 log = logging.getLogger(__name__)
 
@@ -14,9 +14,9 @@ class Companion(asyncio.DatagramProtocol):
         self.system = int(os.getenv("MAV_SYSTEM", "1"))
         self.samples = {}
 
-    def fresh(self, key):
+    def fresh(self, key, timeout=3):
         sample = self.samples.get(key)
-        if sample and time.monotonic() - sample[0] < 3:
+        if sample and time.monotonic() - sample[0] < timeout:
             return sample[1]
         return None
 
@@ -27,6 +27,11 @@ class Companion(asyncio.DatagramProtocol):
     @property
     def position(self):
         return self.fresh("position")
+
+    @property
+    def service(self):
+        version = self.fresh("version", 6)
+        return {"online": bool(version or self.fresh("companion", 6)), "version": version}
 
     def record(self, key, value):
         if key not in self.samples:
@@ -41,6 +46,10 @@ class Companion(asyncio.DatagramProtocol):
             if msg.get_srcSystem() != self.system:
                 continue
             if msg.get_srcComponent() != mav.MAV_COMP_ID_AUTOPILOT1:
+                version = service_version(msg, self.system)
+                if version:
+                    self.record("version", version)
+                    continue
                 reading = decode(msg, self.system)
                 if reading is not None:
                     self.record("companion", reading)

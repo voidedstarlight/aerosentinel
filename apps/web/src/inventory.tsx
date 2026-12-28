@@ -1,3 +1,4 @@
+import { Connectivity } from "./Connectivity";
 import { Severity } from "./Severity";
 import { subscribe } from "./updates";
 import type { NodeInfo } from "@aerosentinel/types";
@@ -370,7 +371,7 @@ export function uptime(seconds: number) {
 
 export function sensorStatus(d: SensorRecord) {
   if (!d.enrolled_at) return "Not registered";
-  return d.online ? "Online" : d.enabled ? "Offline" : "Disabled";
+  return d.enabled ? <Connectivity online={d.online} /> : "Disabled";
 }
 
 function ConnectSensor({
@@ -684,7 +685,7 @@ export function SensorList({
           id: d.device_id,
           filters: { Area: d.zone_id, Sources: sources },
           cells: [
-            <span className={d.online ? "ok" : ""}>{sensorStatus(d)}</span>,
+            sensorStatus(d),
             <span title={d.ip}>{d.device_id}</span>,
             d.zone_id,
             d.incidents.length ? (

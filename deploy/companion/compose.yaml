@@ -8,5 +8,6 @@ services:
     devices:
       - "${SERIAL_DEVICE}:/dev/ttyAMA0:rw"
     environment:
+      COMPANION_VERSION: ${COMPANION_VERSION:-local}
       SERIAL_BAUD: ${SERIAL_BAUD}
       MAV_SYSTEM: ${MAV_SYSTEM}

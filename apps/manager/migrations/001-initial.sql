@@ -205,3 +205,5 @@ BEGIN
   END IF;
   RETURN QUERY SELECT target,true,revision>1;
 END $$;
+
+ALTER TABLE nodes ADD COLUMN IF NOT EXISTS health_until timestamptz;

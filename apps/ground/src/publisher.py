@@ -96,13 +96,14 @@ async def session(socket, companion):
     async def send_reports():
         while True:
             changed.clear()
-            payload = {"status": state}
+            payload = {"status": state, "groundVersion": os.getenv("GROUND_VERSION") or "local"}
             if companion:
                 payload["battery"] = companion.latest
                 payload["position"] = companion.position
+                payload["companion"] = companion.service
             await socket.send(json.dumps(payload))
             try:
-                await asyncio.wait_for(changed.wait(), timeout=1 if companion else 15)
+                await asyncio.wait_for(changed.wait(), timeout=1)
             except TimeoutError:
                 pass
 

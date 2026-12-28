@@ -90,6 +90,7 @@ export const sourceSchema = z.object({
   stream: z.enum(["idle", "starting", "live", "failed"]),
 });
 export const healthSchema = z.object({
+  run_id: z.uuid().optional(),
   device_id: sensorId,
   observed_at: z.iso.datetime(),
   pending: z.number().int().nonnegative(),
@@ -188,8 +189,8 @@ export async function initialize() {
     readFileSync(__dirname + "/migrations/001-initial.sql", "utf8"),
   );
   const { rows } = await db.query(
-    `SELECT device_id, extract(epoch FROM last_seen + interval '90 seconds' - now()) * 1000 AS remaining
-     FROM nodes WHERE enabled AND last_seen > now() - interval '90 seconds'`,
+    `SELECT device_id, extract(epoch FROM health_until - now()) * 1000 AS remaining
+     FROM nodes WHERE enabled AND health_until > now()`,
   );
   for (const row of rows) expire("health:" + row.device_id, Math.ceil(row.remaining));
 }
@@ -235,14 +236,32 @@ export async function ingest(topic: string, payload: Buffer) {
   }
   if (kind === "health") {
     const health = healthSchema.parse(body);
+    const key = "health:" + device;
+    if (health.mqtt_connected === false) {
+      // A late disconnect from a replaced process must not hide its successor.
+      const result = await db.query(
+        `UPDATE nodes SET health_until=NULL WHERE device_id=$1 AND enabled
+         AND health_until IS NOT NULL AND ($2::text IS NULL OR system_info->>'run_id'=$2)`,
+        [device, health.run_id],
+      );
+      if (result.rowCount) {
+        clearTimeout(deadlines.get(key));
+        deadlines.delete(key);
+        broadcast("sensors", device + " went offline");
+      }
+      return;
+    }
+    // Older sensors without a run ID still report every 30 seconds.
+    const seconds = health.run_id ? 15 : 90;
     const result = await db.query(
-      "UPDATE nodes SET last_seen=now(), pending=$1 WHERE device_id=$2 AND enabled",
-      [health.pending, device],
+      `UPDATE nodes SET last_seen=now(), pending=$1, health_until=now()+make_interval(secs=>$3)
+       WHERE device_id=$2 AND enabled AND ($4::text IS NULL OR system_info->>'run_id'=$4)`,
+      [health.pending, device, seconds, health.run_id],
     );
     if (result.rowCount) {
-      if (!deadlines.has("health:" + device)) broadcast("sensors", device + " came online");
+      if (!deadlines.has(key)) broadcast("sensors", device + " came online");
       else sensorsChanged();
-      expire("health:" + device, 90000);
+      expire(key, seconds * 1000);
     }
     return;
   }

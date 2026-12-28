@@ -50,7 +50,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
       fps: streamFps.default(0.2),
     }).parse(req.body ?? {});
     const { rowCount } = await db.query(
-      `SELECT 1 FROM nodes WHERE enabled AND device_id=$1 AND last_seen>now()-interval '90 seconds'
+      `SELECT 1 FROM nodes WHERE enabled AND device_id=$1 AND health_until>now()
        AND sources @> $2::jsonb`,
       [device, JSON.stringify([{ name: source, streamable: true, status: "ready" }])],
     );
