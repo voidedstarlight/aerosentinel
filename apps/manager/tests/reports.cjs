@@ -386,6 +386,9 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   await run();
   await run();
   assert.equal(calls, 2);
+  const reportEvents = async () => (await app.inject(url)).json().events
+    .filter(e => e.type.startsWith("report.")).map(e => e.type);
+  assert.deepEqual(await reportEvents(), ["report.ready"]);
   assert.equal((await app.inject(url)).json().report, "ready");
   const res = await app.inject(url + "/report.pdf");
   assert.equal(res.statusCode, 200);
@@ -412,6 +415,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     await run();
     assert.equal((await app.inject(url)).json().priority, expected);
   }
+  assert.deepEqual(await reportEvents(), ["report.ready"]);
   await pg.exec(`UPDATE incidents SET latest_at='2026-01-01T00:00:00Z';
     INSERT INTO nodes(device_id,zone_id,ip) VALUES ('cam2','west','127.0.0.1')`);
   const merge = async (event_id, time) =>
@@ -485,6 +489,11 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   assert.equal((await merge("late", "03:00")).id, 1);
   assert.equal((await merge("fourth", "06:00")).id, 1);
   assert.equal((await merge("fifth", "08:01")).id, 2);
+  await pg.exec("UPDATE incident_reports SET attempts=2,retry_at=now(),pdf=NULL WHERE incident_id=1 AND version=1");
+  await assert.rejects(load("reports").processReport(async () => {
+    throw new Error("Archive unavailable");
+  }, "test"));
+  assert.equal((await reportEvents())[0], "report.failed");
   await app.close();
 });
 

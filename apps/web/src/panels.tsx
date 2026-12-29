@@ -4,7 +4,11 @@ import { api } from "./accounts";
 import { useRecords, incidentTitle, type SensorRecord } from "./inventory";
 import { useRef, useState } from "react";
 import { SensorLocation } from "./CampusMap";
-import { ArrowLeft, Target } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import {
+  CircleDashedPlay, Drone, FileText, ShieldCheck, ShieldInfo,
+  ShieldMinus, ShieldPlus, ShieldWarning,
+} from "@coolicons/react";
 
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
@@ -43,6 +47,7 @@ type Detail = {
     type: string;
     source: string;
     occurred_at: string;
+    version: number;
     metadata: { note?: string; status?: string };
   }[];
   comments: {
@@ -74,17 +79,66 @@ function measurement(key: string, value: unknown) {
     .filter(Boolean)
     .join(" ");
 }
-const labels: Record<string, string> = {
-  "observation.merged": "Observation merged",
-  "mission.check": "Mission readback requested",
-  "mission.requested": "Drone mission requested",
-  "mission.approved": "Mission approved",
-  "mission.cancelled": "Mission cancelled",
-  "incident.raised": "Incident triggered",
-  "recording.processing": "Recording uploaded",
-  "recording.ready": "Recording available",
-  "recording.failed": "Recording failed",
-};
+type HistoryEvent = Detail["events"][number];
+type Activity = { icon: typeof Drone; text: string; color?: string };
+const green = "var(--green)";
+const red = "var(--red)";
+
+function activity({ type, source, metadata, version }: HistoryEvent): Activity {
+  const by = source ? " by " + source : "";
+  switch (type) {
+    case "incident.raised":
+      return { icon: ShieldWarning, text: "Incident triggered" + by };
+    case "observation.merged":
+      return { icon: ShieldInfo, text: "Observation merged from " + source };
+    case "mission.check":
+      return { icon: Drone, text: "Mission readback requested" + by };
+    case "mission.requested":
+      return { icon: Drone, text: "Drone mission requested" + by };
+    case "mission.approved":
+      return { icon: Drone, color: green, text: "Drone mission approved" + by };
+    case "mission.cancelled":
+      return { icon: Drone, color: red, text: "Drone mission cancelled" + by };
+    case "recording.processing":
+      return { icon: CircleDashedPlay, text: "Recording uploaded (" + source + ")" };
+    case "recording.ready":
+      return { icon: CircleDashedPlay, color: green, text: "Recording available (" + source + ")" };
+    case "recording.failed":
+      return { icon: CircleDashedPlay, color: red, text: "Recording failed (" + source + ")" };
+    case "report.ready":
+      return { icon: FileText, color: green, text: "Report available (version " + version + ")" };
+    case "report.failed":
+      return { icon: FileText, color: red, text: "Report failed (version " + version + ")" };
+  }
+
+  // Revisions store the action and optional operator comment together.
+  const [action, ...comments] = (metadata.note ?? "").split(" · ");
+  const comment = comments.length ? " — " + comments.join(" — ") : "";
+  if (action.startsWith("Severity changed to "))
+    return { icon: ShieldInfo, text: action + by + comment };
+  if (metadata.status === "Open" && action === "Reopened")
+    return { icon: ShieldPlus, color: red, text: "Reopened" + by + comment };
+  if (metadata.status === "Closed") {
+    const text = "Closed" + by + (action ? " as " + action : "") + comment;
+    if (action === "false alarm") return { icon: ShieldMinus, color: green, text };
+    if (action === "duplicate") return { icon: ShieldCheck, color: "#ebac19", text };
+    if (action === "incident resolved") return { icon: ShieldCheck, color: green, text };
+    return { icon: ShieldInfo, text };
+  }
+  return { icon: ShieldInfo, text: (metadata.status ?? type) + by + (action ? " — " + action : "") + comment };
+}
+
+function HistoryItem({ event }: { event: HistoryEvent }) {
+  const { icon: Icon, color, text } = activity(event);
+  return (
+    <div className="event">
+      <Icon aria-hidden="true" color={color} />
+      {text}
+      <span>{new Date(event.occurred_at).toLocaleString()}</span>
+    </div>
+  );
+}
+
 const clipTime = (value: string) =>
   new Date(value).toLocaleTimeString("en-GB", {
     hour: "2-digit",
@@ -254,17 +308,7 @@ export function Details({
             ? c.events
             : [...c.events.slice(0, 2), c.events[c.events.length - 1]]
           ).map((a) => (
-            <div className="event" key={a.id}>
-              <Target />
-              {[
-                labels[a.type] ?? a.metadata.status ?? a.type,
-                a.source,
-                a.metadata.note,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              <span>{new Date(a.occurred_at).toLocaleString()}</span>
-            </div>
+            <HistoryItem key={a.id} event={a} />
           ))}
           {c.events.length > 3 && (
             <button className="line" onClick={() => expand(!more)}>

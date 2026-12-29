@@ -431,7 +431,11 @@ export async function processReport(archive: Archive, key: string) {
     const saved = await db.query(
       `WITH saved AS (
         UPDATE incident_reports SET pdf=$3,summary=$4,assessment=$5,retry_at=NULL
-        WHERE incident_id=$1 AND attempts=$2 AND version=$7 RETURNING incident_id
+        WHERE incident_id=$1 AND attempts=$2 AND version=$7 RETURNING incident_id,version
+      ), logged AS (
+        INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
+        SELECT incident_id,'report.ready',now(),'Manager','report.ready-'||version,version FROM saved
+        ON CONFLICT DO NOTHING
       ), superseded AS (
         UPDATE incident_reports SET pdf=$8 WHERE incident_id IN (SELECT incident_id FROM saved) AND version=$9
       ), assigned AS (
@@ -456,8 +460,13 @@ export async function processReport(archive: Archive, key: string) {
     broadcast("incidents", "Report available for #" + incident.id, incident.id);
   } catch (error) {
     await db.query(
-      `UPDATE incident_reports SET retry_at=CASE WHEN attempts<3 THEN now()+interval '1 minute' END
-      WHERE incident_id=$1 AND attempts=$2 AND version=$3`,
+      `WITH attempted AS (
+        UPDATE incident_reports SET retry_at=CASE WHEN attempts<3 THEN now()+interval '1 minute' END
+        WHERE incident_id=$1 AND attempts=$2 AND version=$3 RETURNING incident_id,version,retry_at,pdf
+      )
+      INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
+      SELECT incident_id,'report.failed',now(),'Manager','report.failed-'||version,version
+      FROM attempted WHERE retry_at IS NULL AND pdf IS NULL ON CONFLICT DO NOTHING`,
       [...params, job.version],
     );
     if (job.attempts >= 3)
