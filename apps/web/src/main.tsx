@@ -166,7 +166,7 @@ function Website({ user }: { user: Account }) {
   const drone: [number, number] | null = position
     ? [position.longitude, position.latitude]
     : null;
-  const inventory = useSensors(!page || page === "sensors" ? path : null);
+  const inventory = useSensors(!page || page === "sensors" || (page === "incidents" && id) ? path : null);
   const record = inventory.devices?.find((d) => d.device_id === id);
   const [registration, setRegistration] = useState<string>();
   // Device Actions owns the one-time token once the detail view mounts.
@@ -230,7 +230,7 @@ function Website({ user }: { user: Account }) {
       const incidentId = Number(id);
       if (Number.isSafeInteger(incidentId) && incidentId > 0 && String(incidentId) === id) {
         return <Details key={id} id={incidentId} back={() => go("/incidents")}
-          manage={manage} username={user.username} go={go} />;
+          manage={manage} username={user.username} go={go} sensors={inventory.devices} />;
       }
       return <IncidentList go={go} />;
     }
@@ -412,17 +412,23 @@ function Website({ user }: { user: Account }) {
               {record ? (
                 record.longitude != null && record.latitude != null ? (
                   <SensorLocation
-                    zone={record.zone_id}
-                    hasOpenIncidents={record.incidents.length > 0}
+                    heading={label({ name: record.device_id, area: record.zone_id })}
+                    status={{ online: record.online, hasOpenIncidents: record.incidents.length > 0 }}
                     point={[record.longitude, record.latitude]}
                   />
                 ) : (
                   !pending && <p>Location unavailable</p>
                 )
-              ) : (
+              ) : sensor && (
                 <>
-                  <h2>{sensor?.area}</h2>
-                  <Mini kind={id} />
+                  <h2>{label(sensor)}</h2>
+                  <Mini
+                    kind={id}
+                    status={{
+                      online: !sensor.archived,
+                      hasOpenIncidents: cases.some((c) => c.sensor === id && c.open),
+                    }}
+                  />
                 </>
               )}
               {!pending && (

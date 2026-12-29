@@ -531,6 +531,15 @@ dialog::backdrop {
 dialog .plain {
   margin-top: 1rem;
 }
+dialog.mission-request {
+  width: min(92vw, 34rem);
+}
+.mission-request .inline {
+  flex-wrap: wrap;
+}
+.mission-request .mission-cancel {
+  background: var(--light);
+}
 [role="alert"] {
   color: #a53113;
 }
@@ -851,6 +860,9 @@ dialog.connect-sensor {
 }
 .location-heading h2 {
   margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .location-heading button {
   flex-shrink: 0;

@@ -1,7 +1,7 @@
 import { Severity, levels } from "./Severity";
 import { RecordingProgress } from "./RecordingProgress";
 import { api } from "./accounts";
-import { useRecords, incidentTitle } from "./inventory";
+import { useRecords, incidentTitle, type SensorRecord } from "./inventory";
 import { useRef, useState } from "react";
 import { SensorLocation } from "./CampusMap";
 import { ArrowLeft, Target } from "lucide-react";
@@ -108,12 +108,14 @@ export function Details({
   username,
   manage,
   go,
+  sensors,
 }: {
   id: number;
   back: () => void;
   username: string;
   manage: boolean;
   go: (url: string) => void;
+  sensors?: SensorRecord[];
 }) {
   const path = "incidents/" + id;
   const [revision, refresh] = useState(0);
@@ -131,7 +133,7 @@ export function Details({
     try {
       await api(path + endpoint, body, endpoint ? "POST" : "PATCH");
       refresh((n) => n + 1);
-      if (endpoint === "/mission-request" || endpoint === "/mission-check") go("/drone");
+      if (endpoint === "/mission-request") go("/drone");
       else if (endpoint === "/comments") write("");
       else if ("status" in body) change("");
     } catch (e) {
@@ -154,6 +156,22 @@ export function Details({
   const open = c.status !== "Closed";
   const observation = c.observation;
   const action = open ? "Close incident" : "Reopen incident";
+  const sensor = sensors?.find((sensor) => sensor.device_id === c.device_id);
+  const sensorHeading = (
+    <>
+      {c.device_id ? (
+        <button
+          className="plain"
+          onClick={() => go("/sensors?id=" + encodeURIComponent(c.device_id!))}
+        >
+          {c.device_id}
+        </button>
+      ) : (
+        "Deleted sensor"
+      )}{" "}
+      ({observation.zone_id})
+    </>
+  );
   return (
     <div className="columns">
       <div>
@@ -211,20 +229,17 @@ export function Details({
         <button disabled={busy || !manage} onClick={() => mission.current?.showModal()}>
           Request drone mission
         </button>
-        <dialog ref={mission} aria-labelledby="mission-title">
+        <dialog className="mission-request" ref={mission} aria-labelledby="mission-title">
           <h3 id="mission-title">Request drone mission for #{c.id}?</h3>
           <p>
-            The planned flight replaces the PX4 mission with a route to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing.
+            The route sends the drone to the latest reporting sensor at 15 m above the launch position, hovers for 65 seconds while recording video, then returns for landing.
           </p>
           <p>
-            Verify assignment checks the flight controller and companion readbacks while disarmed. Review plan opens the route for approval before automatic takeoff in HITL.
+            Verify the generated mission plan in the next page.
           </p>
           <form method="dialog" className="inline">
-            <button className="light" autoFocus>
+            <button className="mission-cancel" autoFocus>
               Cancel
-            </button>
-            <button className="light" disabled={busy} onClick={() => void save({}, "/mission-check")}>
-              Verify assignment
             </button>
             <button
               disabled={busy}
@@ -343,27 +358,17 @@ export function Details({
         )}
       </div>
       <div>
-        <h2>
-          {c.device_id ? (
-            <button
-              className="plain"
-              onClick={() =>
-                go("/sensors?id=" + encodeURIComponent(c.device_id!))
-              }
-            >
-              {c.device_id}
-            </button>
-          ) : (
-            "Deleted sensor"
-          )}
-        </h2>
         {c.longitude != null && c.latitude != null ? (
           <SensorLocation
-            zone={observation.zone_id}
+            heading={sensorHeading}
+            status={{
+              online: sensor?.online ?? false,
+              hasOpenIncidents: sensor ? sensor.incidents.length > 0 : open,
+            }}
             point={[c.longitude, c.latitude]}
           />
         ) : (
-          <p>{observation.zone_id}</p>
+          <h2>{sensorHeading}</h2>
         )}
         {!c.media.length && <p>No recordings attached.</p>}
         {c.media.some((m) => m.state === "Pending") && (

@@ -117,12 +117,12 @@ export function DronePin({ point, follow = false }: { point: Point; follow?: boo
   );
 }
 
-export function Mini({ kind }: { kind: string }) {
+type SensorMapStatus = { online: boolean; hasOpenIncidents: boolean };
+
+export function Mini({ kind, status }: { kind: string; status: SensorMapStatus }) {
   return (
     <CampusMap mini>
-      <Pin id={kind}>
-        <MapPin className="sensor-pin" aria-label="Sensor" />
-      </Pin>
+      <LocationPin point={positions[kind] ?? center} status={status} />
     </CampusMap>
   );
 }
@@ -148,10 +148,10 @@ export function FitSensors({ points, drone }: { points: Point[]; drone: Point | 
 function LocationPin({
   point,
   select,
-  hasOpenIncidents,
+  status,
 }: {
   point: Point | null;
-  hasOpenIncidents?: boolean;
+  status?: SensorMapStatus;
   select?: (point: Point) => void;
 }) {
   const map = useContext(MapContext);
@@ -168,13 +168,19 @@ function LocationPin({
     return () => subscription.unsubscribe();
   }, [map, select]);
   if (!point) return null;
-  if (hasOpenIncidents != null) {
+  if (status) {
+    const alert = !status.online || status.hasOpenIncidents;
+    const label = !status.online
+      ? "Disconnected sensor"
+      : status.hasOpenIncidents
+        ? "Sensor with open incidents"
+        : "Sensor with no open incidents";
     return (
       <Pin id="location" point={point}>
         <div
           role="img"
-          className={"marker " + (hasOpenIncidents ? "alert" : "normal")}
-          aria-label={hasOpenIncidents ? "Sensor with open incidents" : "Sensor with no open incidents"}
+          className={"marker " + (alert ? "alert" : "normal")}
+          aria-label={label}
         />
       </Pin>
     );
@@ -230,12 +236,12 @@ export function LocationPicker({ initial }: { initial?: Point }) {
 }
 
 export function SensorLocation({
-  zone,
-  hasOpenIncidents,
+  heading,
+  status,
   point,
 }: {
-  zone: string;
-  hasOpenIncidents?: boolean;
+  heading: ReactNode;
+  status: SensorMapStatus;
   point: Point;
 }) {
   const [message, setMessage] = useState("");
@@ -243,7 +249,7 @@ export function SensorLocation({
   return (
     <>
       <div className="location-heading">
-        <h2>{zone}</h2>
+        <h2>{heading}</h2>
         <button
           className="light"
           onClick={async () => {
@@ -261,7 +267,7 @@ export function SensorLocation({
       </div>
       {message && <p role="status">{message}</p>}
       <CampusMap mini>
-        <LocationPin point={point} hasOpenIncidents={hasOpenIncidents} />
+        <LocationPin point={point} status={status} />
       </CampusMap>
     </>
   );
