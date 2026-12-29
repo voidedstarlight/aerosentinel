@@ -1,11 +1,12 @@
 """PX4 mission download and durable one-shot recording triggers."""
 
+from datetime import datetime
 import json
 import time
 from uuid import UUID
 
 from battery import mav, COMPONENT
-from flight import ASSIGN, READY, distance_m, tunnel
+from flight import ASSIGN, READY, CAPTURE, distance_m, tunnel
 
 
 class Observer:
@@ -18,6 +19,7 @@ class Observer:
         self.items = None
         self.last = 0
         self.assigned = 0
+        self.last_capture_report = -1
 
     def save(self):
         tmp = self.root / "active.tmp"
@@ -99,6 +101,30 @@ class Observer:
                 if not self.job.get("verify_only"):
                     self.save()
 
+    def report_capture(self, name, arrived, now):
+        # Repeat the latest milestones so a dropped report is recoverable.
+        if now - self.last_capture_report < 1:
+            return
+        self.last_capture_report = now
+        stamp = duration = 0
+        try:
+            complete = name.with_suffix(".upload").exists()
+            # A trigger or claim alone does not mean the camera produced video.
+            if complete or self.has_frames(name):
+                start = datetime.fromisoformat(name.with_suffix(".claimed").read_text())
+                stamp = int(start.timestamp() * 1000)
+                duration = 60 if complete else 0
+        except (OSError, ValueError, OverflowError):
+            pass
+        self.link.send(tunnel(CAPTURE.pack(
+            b"ASL1", UUID(name.name).bytes, arrived, stamp, duration
+        )))
+
+    @staticmethod
+    def has_frames(name):
+        with name.with_suffix(".progress").open() as progress:
+            return any(line.startswith("frame=") and int(line[6:]) > 0 for line in progress)
+
     def tick(self, samples, now):
         if self.items is not None and now - self.assigned < 3 and now - self.last > 0.7:
             self.last = now
@@ -114,11 +140,13 @@ class Observer:
             at, msg = samples.get(kind, (-10, None))
             return msg if now - at < age else None
 
+        name = self.root / job["id"]
+        if job.get("arrived_ms"):
+            self.report_capture(name, job["arrived_ms"], now)
         state = fresh("EXTENDED_SYS_STATE")
         hb = fresh("HEARTBEAT")
         if not state or not hb:
             return
-        name = self.root / job["id"]
         if job["airborne"] and state.landed_state == mav.MAV_LANDED_STATE_ON_GROUND:
             name.with_suffix(".landed").touch()
             self.path.unlink(missing_ok=True)
@@ -138,6 +166,8 @@ class Observer:
         pos = fresh("GLOBAL_POSITION_INT", 1)
         if current and current.seq == 1 and pos and not job.get("triggered"):
             if distance_m(pos.lat / 1e7, pos.lon / 1e7, *job["target"]) <= 3:
+                job["arrived_ms"] = time.time_ns() // 1_000_000
                 name.with_suffix(".start").touch()
                 job["triggered"] = True
                 self.save()
+                self.report_capture(name, job["arrived_ms"], now)

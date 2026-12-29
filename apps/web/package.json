@@ -7,6 +7,7 @@
     "dev": "rspack serve --config rspack.dev.cjs"
   },
   "dependencies": {
+    "@coolicons/react": "^5.7.0",
     "@fontsource-variable/geologica": "^6.0.0",
     "chart.js": "^4.6.4",
     "lucide-react": "^0.545.0",

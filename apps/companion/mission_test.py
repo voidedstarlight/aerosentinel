@@ -91,11 +91,31 @@ def test_flight(directory, verify_only=False):
     assert not trigger.with_suffix(".landed").exists()
     tick(2, 510000300)
     assert not trigger.exists()
+    assert b"ASL1" not in uart.getvalue()
     tick(2, 510000250)
     if verify_only:
         assert not trigger.exists()
         return
     assert trigger.exists()
+    radio = Companion()
+    start = datetime.now(timezone.utc)
+    trigger.with_suffix(".claimed").write_text(start.isoformat())
+    progress = trigger.with_suffix(".progress")
+    progress.write_text("frame=0\n")
+    def report(now):
+        uart.seek(0)
+        uart.truncate()
+        monitor.observer.tick({}, now)
+        radio.datagram_received(uart.getvalue(), ("127.0.0.1", 14551))
+        return radio.fresh("capture")
+
+    arrived = report(12)
+    assert arrived["start_ms"] is None
+    assert arrived["arrived_ms"] <= int(start.timestamp()*1000)
+    progress.write_text("frame=1\n")
+    assert report(13) == dict(mission_id=str(key), arrived_ms=arrived["arrived_ms"], start_ms=int(start.timestamp()*1000), duration=0)
+    trigger.with_suffix(".upload").write_text(start.isoformat())
+    assert report(14)["duration"] == 60
     trigger.unlink()
     monitor = Monitor(uart, 1)
     tick(2, 510000000)

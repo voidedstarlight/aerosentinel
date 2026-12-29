@@ -112,6 +112,8 @@ class Flights:
         request = tunnel(ASSIGN.pack(tag, key, items[1].x, items[1].y))
         while self.radio.fresh("checked" if verify_only else "ready", 2) != key:
             self.radio.send(request)
+            if "assignment_sent_at" not in self.status:
+                self.status["assignment_sent_at"] = datetime.now(timezone.utc).isoformat()
             await asyncio.sleep(0.4)
         self.status["readback"] = "both"
         if not -5 <= time.time() - requested <= 60:

@@ -292,7 +292,8 @@ export function recordingRoutes(app: FastifyInstance) {
         UPDATE incidents SET version=version+1 WHERE id IN
           (SELECT incident_id FROM locked WHERE evidence_version IS NULL) RETURNING id,version
       ), assigned AS (
-        UPDATE missions m SET evidence_version=b.version FROM bumped b
+        UPDATE missions m SET evidence_version=b.version,
+          recording_started_at=$3,recording_ended_at=$4 FROM bumped b
         WHERE m.mission_id=$1 RETURNING m.incident_id,m.evidence_version
       )
       INSERT INTO assets(incident_id,version,asset_id,source_name,title,started_at,ended_at,state,storage_ref,checksum,coverage)

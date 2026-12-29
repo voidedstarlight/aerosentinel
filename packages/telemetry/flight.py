@@ -7,6 +7,8 @@ from battery import mav
 
 ASSIGN = struct.Struct("<4s16sii")
 READY = struct.Struct("<4s16s")
+# ASL1, mission UUID, arrival and capture start (Unix ms, zero until started), verified seconds.
+CAPTURE = struct.Struct("<4s16sQQB")
 
 
 def tunnel(data):

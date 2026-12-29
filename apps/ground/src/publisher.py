@@ -85,6 +85,8 @@ async def session(socket, companion):
                     payload["verifyMission"] = True
                     if flights.status:
                         payload["flight"] = flights.status
+                if capture_status := companion.fresh("capture", 6):
+                    payload["capture"] = capture_status
                 payload["battery"] = companion.latest
                 payload["position"] = companion.position
                 payload["companion"] = companion.service

@@ -138,6 +138,13 @@ The manager sends the assignment over its existing authenticated ground
 WebSocket. The ground station uses the router's additional local UDP port
 14553. The Pi stores trigger, capture and landing markers on the loiter
 volume. The first qualifying sample during waypoint 1 starts one capture.
+While airborne, the observer repeats an ASL1 TUNNEL report once per second
+after entering the 3 m trigger radius. It carries the mission UUID, arrival
+and capture start in Unix milliseconds, and the verified duration in seconds.
+The capture start stays zero until FFmpeg reports frames. Duration stays
+zero until FFprobe confirms a 60-second clip. The ground station forwards
+these milestones to the manager independently of the PX4 flight state.
+
 After airborne then landed, the recorder retries HTTPS every ten seconds.
 The local MP4 is removed only after archive verification. Failed captures
 remain on the Pi for inspection. Check the recorder logs and disk space.

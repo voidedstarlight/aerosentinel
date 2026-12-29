@@ -38,9 +38,11 @@ def capture(trigger):
     ):
         raise ValueError("Expired capture trigger")
     start = datetime.now(timezone.utc).isoformat()
+    claim.write_text(start)
     path = trigger.with_suffix(".mp4")
     subprocess.run(
         CAMERA + [
+            "-progress", str(trigger.with_suffix(".progress")),
             "-vf", "scale=1280:720",
             "-t",
             "60",

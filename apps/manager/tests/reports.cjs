@@ -570,6 +570,21 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.equal(flight.observation_version,1);
   await pg.query("UPDATE missions SET state='requested' WHERE mission_id=$1",[flight.mission_id]);
   await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"flying",airborne_at:"2026-02-01T12:00:00Z"});
+  const { updateCapture, missionOverview } = load("missions");
+  const recording = { mission_id:flight.mission_id, arrived_ms:Date.parse("2026-02-01T12:00:19Z"), start_ms:Date.parse("2026-02-01T12:00:20Z"), duration:0 };
+  await updateCapture("other", recording);
+  assert.equal((await missionOverview()).mission.recording_started_at, null);
+  await updateCapture("station", {...recording, start_ms:null});
+  const arrived = (await missionOverview()).mission;
+  assert.equal(arrived.arrived_at.getTime(), recording.arrived_ms);
+  assert.equal(arrived.recording_started_at, null);
+  await updateCapture("station", recording);
+  const active = (await missionOverview()).mission;
+  assert.equal(active.recording_started_at.getTime(), recording.start_ms);
+  assert.equal(active.recording_ended_at, null);
+  await updateCapture("station", {...recording, duration:60});
+  await updateCapture("station", recording);
+  assert.equal((await missionOverview()).mission.recording_ended_at.getTime(), recording.start_ms+60000);
   const capture = randomUUID();
   t.mock.method(global,"fetch",async (path,init)=>{
     if (path.endsWith("/captures")) {

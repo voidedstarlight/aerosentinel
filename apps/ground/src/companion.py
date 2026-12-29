@@ -3,6 +3,9 @@ import asyncio
 import logging
 import os
 import time
+from uuid import UUID
+
+from flight import CAPTURE
 
 from battery import decode, decode_metrics, mav, pack_voltage, service_version
 
@@ -78,6 +81,16 @@ class Companion(asyncio.DatagramProtocol):
                         self.record("ready", data[4:])
                     elif data.startswith(b"ASC1") and len(data) == 20:
                         self.record("checked", data[4:])
+                    elif data.startswith(b"ASL1") and len(data) == CAPTURE.size:
+                        _, key, arrived, start, duration = CAPTURE.unpack(data)
+                        if (duration in (0, 60) and 0 < arrived < 253402300740000
+                                and (not start and not duration or arrived <= start < 253402300740000)):
+                            self.record("capture", {
+                                "mission_id": str(UUID(bytes=key)),
+                                "arrived_ms": arrived,
+                                "start_ms": start or None,
+                                "duration": duration,
+                            })
                 sample = decode_metrics(msg, self.system)
                 if sample is not None:
                     if sample["sent_at_ms"] != self.fresh("metrics_stamp", 30):

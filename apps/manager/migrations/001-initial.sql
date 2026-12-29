@@ -241,3 +241,8 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS approved_at timestamptz,
   ADD COLUMN IF NOT EXISTS companion_at timestamptz,
   ADD COLUMN IF NOT EXISTS airborne_at timestamptz,
   ADD COLUMN IF NOT EXISTS landed_at timestamptz;
+
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS assignment_sent_at timestamptz,
+  ADD COLUMN IF NOT EXISTS arrived_at timestamptz,
+  ADD COLUMN IF NOT EXISTS recording_started_at timestamptz,
+  ADD COLUMN IF NOT EXISTS recording_ended_at timestamptz;

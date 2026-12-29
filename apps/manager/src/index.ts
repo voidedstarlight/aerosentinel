@@ -1,4 +1,4 @@
-import {missionOverview,flightStatus,updateFlight} from "./missions";
+import { missionOverview, flightStatus, updateFlight, captureStatus, updateCapture } from "./missions";
 import { DroneMetrics, companionMetrics, hostMetrics } from "./droneMetrics";
 import { recordingRoutes } from "./recordings";
 import { incidentRoutes } from "./incidents";
@@ -594,6 +594,7 @@ async function start() {
             missions: z.boolean().optional(),
             verifyMission: z.boolean().optional(),
             flight: flightStatus.optional(),
+            capture: captureStatus.optional(),
             groundVersion: serviceVersion.optional(),
             companion: companionSchema.optional(),
             groundMetrics: hostMetrics.optional(),
@@ -609,6 +610,7 @@ async function start() {
         entry.telemetryAt = received;
         entry.missions = report.data.missions;
         entry.verifyMission = report.data.verifyMission;
+        if (report.data.capture) updateCapture(station, report.data.capture).catch(e => app.log.error(e));
         if (report.data.flight) updateFlight(station,report.data.flight).catch(e=>app.log.error(e));
         droneMetrics.record(report.data.groundMetrics, report.data.companionMetrics, received);
         if (entry.status === report.data.status) return;

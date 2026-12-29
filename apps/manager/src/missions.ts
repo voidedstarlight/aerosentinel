@@ -1,8 +1,35 @@
 import { db } from "./store";
 import { z } from "zod";
 
+const timestamp = z.int().positive().lt(253402300740000);
+export const captureStatus = z.object({
+  mission_id: z.uuid(),
+  arrived_ms: timestamp,
+  start_ms: timestamp.nullable(),
+  duration: z.union([z.literal(0), z.literal(60)]),
+}).refine(s => s.start_ms === null ? s.duration === 0 : s.start_ms >= s.arrived_ms);
+
+export async function updateCapture(station: string, status: z.infer<typeof captureStatus>) {
+  const start = status.start_ms;
+  // Repeated or delayed reports may fill gaps, but never change flight state.
+  await db.query(
+    `UPDATE missions SET arrived_at=COALESCE(arrived_at,$3),
+       recording_started_at=COALESCE(recording_started_at,$4),
+       recording_ended_at=COALESCE(recording_ended_at,$5)
+     WHERE mission_id=$1 AND station=$2 AND NOT verify_only
+       AND state IN ('requested','preparing','unconfirmed','flying','landed')
+       AND (arrived_at IS NULL
+         OR (recording_started_at IS NULL AND $4::timestamptz IS NOT NULL)
+         OR (recording_ended_at IS NULL AND $5::timestamptz IS NOT NULL))`,
+    [status.mission_id, station, new Date(status.arrived_ms),
+      start ? new Date(start) : null,
+      start && status.duration ? new Date(start + status.duration * 1000) : null],
+  );
+}
+
 export const flightStatus = z.object({
   mission_id: z.uuid(),
+  assignment_sent_at: z.iso.datetime({ offset: true }).optional(),
   airborne_at: z.iso.datetime({ offset: true }).optional(),
   landed_at: z.iso.datetime({ offset: true }).optional(),
   readback: z.enum(["px4", "both"]).optional(),
@@ -15,6 +42,7 @@ export async function updateFlight(
 ) {
   await db.query(
     `UPDATE missions SET state=$3, readback=COALESCE($4,readback),
+       assignment_sent_at=COALESCE(assignment_sent_at,$7::timestamptz),
        preparing_at=COALESCE(preparing_at,CASE WHEN $3='preparing' THEN now() END),
        px4_at=COALESCE(px4_at,CASE WHEN $4 IN ('px4','both') THEN now() END),
        companion_at=COALESCE(companion_at,CASE WHEN $4='both' THEN now() END),
@@ -24,10 +52,10 @@ export async function updateFlight(
      AND (CASE WHEN verify_only THEN $3 IN ('preparing','failed') OR ($3='verified' AND $4='both')
                ELSE $3<>'verified' END)
      AND (state IN ('requested','preparing') OR (state='unconfirmed' AND $3 IN ('flying','failed','landed')) OR (state='flying' AND $3='landed'))
-     AND (state<>$3 OR ($4 IS NOT NULL AND readback IS DISTINCT FROM $4))
+     AND (state<>$3 OR (assignment_sent_at IS NULL AND $7::timestamptz IS NOT NULL) OR ($4 IS NOT NULL AND readback IS DISTINCT FROM $4))
      AND (readback IS DISTINCT FROM 'both' OR $4 IS DISTINCT FROM 'px4')`,
     [status.mission_id, station, status.state, status.readback ?? null,
-      status.airborne_at ?? null, status.landed_at ?? null],
+      status.airborne_at ?? null, status.landed_at ?? null, status.assignment_sent_at ?? null],
   );
 }
 
@@ -44,8 +72,8 @@ async function expireChecks() {
 async function missionRows(limit: number | null) {
   const { rows } = await db.query(
     `SELECT m.mission_id,m.incident_id,m.sensor_id,m.state,m.requested_at,m.verify_only,m.readback,
-       m.latitude,m.longitude,m.approved_at,m.approved_by,m.preparing_at,m.px4_at,m.companion_at,
-       m.airborne_at,m.landed_at,i.status,e.source AS requested_by,r.summary
+       m.latitude,m.longitude,m.approved_at,m.approved_by,m.preparing_at,m.assignment_sent_at,m.px4_at,m.companion_at,
+       m.airborne_at,m.landed_at,m.arrived_at,m.recording_started_at,m.recording_ended_at,i.status,e.source AS requested_by,r.summary
      FROM missions m JOIN incidents i ON i.id=m.incident_id
      LEFT JOIN incident_events e ON e.incident_id=m.incident_id AND e.deduplication_key=m.mission_id::text
      LEFT JOIN incident_reports r ON r.incident_id=m.incident_id AND r.version=m.observation_version

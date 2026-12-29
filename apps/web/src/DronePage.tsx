@@ -1,4 +1,7 @@
 import { lazy, Suspense, useState } from "react";
+import {
+  ArrowUp, ClipboardCheck, FileCheck, FileUpload, MapPin, Plus, ScrollText, Video, VideoOff,
+} from "@coolicons/react";
 import { LngLat } from "maplibre-gl";
 import { api, type Account } from "./accounts";
 import { CampusMap, DronePin, MissionRoute } from "./CampusMap";
@@ -27,9 +30,13 @@ type Flight = {
   approved_by: string | null;
   approved_at: string | null;
   preparing_at: string | null;
+  assignment_sent_at: string | null;
   px4_at: string | null;
   companion_at: string | null;
   airborne_at: string | null;
+  arrived_at: string | null;
+  recording_started_at: string | null;
+  recording_ended_at: string | null;
   landed_at: string | null;
   readback: "both" | "px4" | null;
 };
@@ -157,14 +164,19 @@ function History({ rows, go }: { rows: Flight[]; go: Go }) {
 
 function Timeline({ flight: f, go }: { flight: Flight; go: Go }) {
   const [all, setAll] = useState(false);
-  const events: [string | null, string][] = [
-    [f.airborne_at, "Take-off successful"],
-    [f.companion_at, "Companion readback verified"],
-    [f.px4_at, "PX4 readback verified"],
-    [f.preparing_at, "Ground station preparing assignment"],
-    [f.approved_at, "Plan approved by " + f.approved_by],
+  const events: [string | null, typeof Plus, string][] = [
+    [f.recording_ended_at, VideoOff, "Companion recording ended"],
+    [f.recording_started_at, Video, "Companion recording started"],
+    [f.arrived_at, MapPin, "Arrived above triggering sensor"],
+    [f.airborne_at, ArrowUp, "Take-off successful"],
+    [f.companion_at, FileCheck, "Companion readback verified"],
+    [f.assignment_sent_at, FileUpload, "Plan sent to companion for readback"],
+    [f.px4_at, FileCheck, "PX4 readback verified"],
+    [f.preparing_at, ScrollText, "Ground station preparing assignment"],
+    [f.approved_at, ClipboardCheck, "Plan approved by " + f.approved_by],
     [
       f.requested_at,
+      Plus,
       (f.verify_only ? "Assignment check" : "Mission") +
         " requested" +
         (f.requested_by ? " by " + f.requested_by : ""),
@@ -187,17 +199,18 @@ function Timeline({ flight: f, go }: { flight: Flight; go: Go }) {
         <small>Monitor PX4 in QGroundControl for manual override.</small>
       )}
       {f.verify_only && <p>Keep PX4 disarmed until both readbacks finish.</p>}
-      <ul>
-        {rows.slice(0, all ? undefined : 4).map(([at, label]) => (
+      <ul className="mission-timeline">
+        {rows.slice(0, all ? undefined : 4).map(([at, Icon, label]) => (
           <li key={label}>
-            {label}
+            <Icon aria-hidden="true" />
+            <span>{label}</span>
             <small>{date(at!)}</small>
           </li>
         ))}
       </ul>
       {rows.length > 4 && (
         <button className="line" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : "View full history"}
+          {all ? "Show fewer" : "View full timeline"}
         </button>
       )}
     </section>
