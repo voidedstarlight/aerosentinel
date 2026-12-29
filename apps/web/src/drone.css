@@ -6,7 +6,6 @@
   display: grid;
   grid-template-columns: minmax(0, 836fr) minmax(0, 745fr);
   gap: 1.44em 3.91vw;
-  font-size: clamp(16px, 1.302vw, 34px);
   overflow-wrap: anywhere;
   align-items: start;
 }
