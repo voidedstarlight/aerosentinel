@@ -32,3 +32,12 @@ test("history is bounded even when reports arrive faster than expected", () => {
   assert.equal(metrics.history("ground").samples.length, 720);
   assert.equal(metrics.history("ground", now - 3).samples.length, 2);
 });
+
+test("ground-only metrics retain temperature and report clock skew as missing latency", () => {
+  const metrics = new DroneMetrics();
+  const now = Date.now();
+  metrics.record({ sampled_ms: now - 25, temperature_c: 46 }, undefined, now - 5);
+  metrics.record({ sampled_ms: now + 25, temperature_c: null }, undefined, now);
+  assert.deepEqual(metrics.history("ground").samples.map(s => [s.temperature_c, s.uplink_ms]),
+    [[46, 20], [null, null]]);
+});

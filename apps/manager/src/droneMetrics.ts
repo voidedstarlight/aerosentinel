@@ -8,6 +8,8 @@ export const hostMetrics = z.object({
   memory_total_bytes: z.int().positive(),
   load_average: z.array(z.number().nonnegative()).length(3),
   host_uptime_seconds: count,
+  temperature_c: z.number().min(-50).max(150).nullish(),
+  sampled_ms: count.optional(),
 });
 export const companionMetrics = hostMetrics.extend({
   temperature_c: z.number().min(-50).max(150).nullable(),
@@ -42,7 +44,7 @@ export class DroneMetrics {
   }
 
   record(ground: Host | undefined, companion: Air | undefined, received: number) {
-    if (ground) this.push("ground", { ...ground, received });
+    if (ground) this.push("ground", { ...ground, received, uplink_ms: ground.sampled_ms == null ? null : delay(ground.sampled_ms, received) });
     if (companion && companion.sent_at_ms !== this.samples.companion.at(-1)?.sent_at_ms)
       this.push("companion", { ...companion, ...latency(companion, received), received });
   }

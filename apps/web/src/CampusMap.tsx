@@ -266,3 +266,60 @@ export function SensorLocation({
     </>
   );
 }
+
+export function MissionRoute({
+  origin,
+  target,
+}: {
+  origin: Point | null;
+  target: Point;
+}) {
+  const map = useContext(MapContext);
+  const [x, y] = target;
+  const [a, b] = origin ?? [];
+  useEffect(() => {
+    if (!map) return;
+    const end: Point = [x, y];
+    if (a == null || b == null) {
+      map.setCenter(end);
+      return;
+    }
+    const start: Point = [a, b];
+    function draw() {
+      if (!map) return;
+      map.addSource("route", {
+        type: "geojson",
+        data: { type: "LineString", coordinates: [start, end] },
+      });
+      map.addLayer({
+        id: "route",
+        type: "line",
+        source: "route",
+        paint: {
+          "line-color": getComputedStyle(map.getContainer())
+            .getPropertyValue("--light")
+            .trim(),
+          "line-width": 5,
+        },
+      });
+      map.fitBounds(new LngLatBounds(start, start).extend(end), {
+        padding: Math.min(160, map.getContainer().clientHeight / 3),
+        maxZoom: 19,
+        duration: 0,
+      });
+    }
+    if (map.getSource("google-hybrid")) draw();
+    else map.once("load", draw);
+    return () => {
+      map.off("load", draw);
+      if (!map.getStyle()) return;
+      if (map.getLayer("route")) map.removeLayer("route");
+      if (map.getSource("route")) map.removeSource("route");
+    };
+  }, [map, x, y, a, b]);
+  return (
+    <Pin id="target" point={target}>
+      <MapPin className="sensor-pin" aria-label="Mission target" />
+    </Pin>
+  );
+}

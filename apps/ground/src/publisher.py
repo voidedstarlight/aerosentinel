@@ -8,10 +8,11 @@ import os
 import signal
 import ssl
 import subprocess
+import time
 
 import httpx
 import psutil
-from host_metrics import sample
+from host_metrics import cpu_temperature, sample
 from companion import Companion
 from whip import CameraTrack, send_video
 from websockets.asyncio.client import connect
@@ -94,7 +95,11 @@ async def session(socket, companion):
             if now >= next_sample:
                 next_sample = now + 10
                 try:
-                    payload["groundMetrics"] = sample()
+                    payload["groundMetrics"] = {
+                        **sample(),
+                        "temperature_c": cpu_temperature(),
+                        "sampled_ms": int(time.time() * 1000),
+                    }
                 except OSError as error:
                     log.warning("Host metrics unavailable: %s", error)
             await socket.send(json.dumps(payload))

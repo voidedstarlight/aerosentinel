@@ -63,6 +63,47 @@ export function incidentRoutes(
       .send(rows[0].pdf);
   });
 
+  app.post("/api/drone/plans/:id/:decision", async (req, res) => {
+    if (req.user.role === "reviewer")
+      return res.code(403).send({ error: "Operator access required" });
+    const { id, decision } = z.object({
+      id: z.uuid(), decision: z.enum(["confirm","cancel"]),
+    }).parse(req.params);
+    const launch = decision === "confirm";
+    const link = station?.();
+    if (launch && !link)
+      return res.code(503).send({ error: "Mission service unavailable" });
+
+    // Only one decision can claim a pending plan. Never retarget a reviewed route.
+    const { rows } = await db.query(
+      `WITH decided AS (
+         UPDATE missions m SET state=CASE WHEN $2 THEN 'requested' ELSE 'cancelled' END,
+           approved_at=CASE WHEN $2 THEN now() END, approved_by=CASE WHEN $2 THEN $3::text END
+         WHERE mission_id=$1 AND state='preview' AND NOT verify_only
+           AND (NOT $2 OR (station=$4 AND EXISTS (
+             SELECT 1 FROM incidents i JOIN nodes n ON n.device_id=m.sensor_id
+             WHERE i.id=m.incident_id AND i.status<>'Closed' AND n.enabled
+               AND n.latitude=m.latitude AND n.longitude=m.longitude
+               AND m.observation_version=(SELECT version FROM observations WHERE incident_id=i.id
+                 ORDER BY (observation->>'observed_at')::timestamptz DESC NULLS LAST,version DESC LIMIT 1)
+           )))
+         RETURNING *
+       ), logged AS (
+         INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
+         SELECT incident_id,CASE WHEN $2 THEN 'mission.approved' ELSE 'mission.cancelled' END,
+           now(),$3,mission_id::text||'-decision',observation_version FROM decided
+       )
+       SELECT mission_id,incident_id,observation_version,sensor_id,approved_at AS requested_at,
+         json_build_object('latitude',latitude,'longitude',longitude) target FROM decided`,
+      [id, launch, req.user.username, link?.station ?? null],
+    );
+    const mission = rows[0];
+    if (!mission) return res.code(409).send({ error: "Plan changed or no longer available. Review the latest incident." });
+    if (launch && link) link.socket.send(JSON.stringify({ mission }));
+    broadcast("incidents", launch ? "Mission approved" : "Mission cancelled", mission.incident_id);
+    return { ok: true };
+  });
+
   for (const action of ["mission-request", "mission-check"]) {
     app.post("/api/incidents/:id/" + action, async (req, res) => {
       const verifyOnly = action === "mission-check";
@@ -85,7 +126,7 @@ export function incidentRoutes(
           .send({
             error: "Mission already active or latest sensor location unavailable",
           });
-      link.socket.send(JSON.stringify(verifyOnly ? { verifyMission: mission } : { mission }));
+      if (verifyOnly) link.socket.send(JSON.stringify({ verifyMission: mission }));
       const label = verifyOnly ? "Mission check requested" : "Drone mission requested";
       broadcast("incidents", label + " for #" + id, id);
       return { ok: true };

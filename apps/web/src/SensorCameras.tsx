@@ -36,11 +36,11 @@ export function SensorCameras({ sensor }: { sensor: SensorRecord }) {
 }
 
 export function FpvCamera() {
-  return <CameraStream endpoint="drone/stream" label="FPV Camera" webrtc />;
+  return <CameraStream endpoint="drone/stream" label="FPV camera" webrtc />;
 }
 
 export function LoiterCamera() {
-  return <CameraStream endpoint="drone/loiter" label="Loiter Camera" webrtc />;
+  return <CameraStream endpoint="drone/loiter" label="Loiter camera" webrtc />;
 }
 
 function CameraStream({

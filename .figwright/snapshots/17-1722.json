@@ -1,0 +1,227 @@
+{
+  "figwrightSnapshot": 13,
+  "nodeId": "17:1722",
+  "capturedAt": "2026-12-29T01:02:16.335Z",
+  "context": {
+    "nodes": [
+      {
+        "id": "17:1722",
+        "name": "No ground station initial view",
+        "type": "FRAME",
+        "x": 1960,
+        "y": 0,
+        "width": 1920,
+        "height": 1080,
+        "constraints": {
+          "horizontal": "MIN",
+          "vertical": "MIN"
+        },
+        "clipsContent": true,
+        "styleIds": {
+          "fill": "S:11c7e5aa8d90d29f32663635fa3c06a587fd9a52,"
+        },
+        "fill": "fill_146i61t",
+        "children": [
+          {
+            "id": "17:1723",
+            "name": "Menu",
+            "type": "INSTANCE",
+            "x": 36,
+            "y": 33,
+            "width": 38,
+            "height": 44,
+            "constraints": {
+              "horizontal": "MIN",
+              "vertical": "MIN"
+            },
+            "clipsContent": true,
+            "mainComponentId": "1:341",
+            "mainComponent": {
+              "id": "1:341",
+              "name": "Menu",
+              "key": "24567dd881faf2f176aa9b6d92e0a43bd48ea66a"
+            },
+            "fill": "fill_16zfsl5",
+            "children": [
+              {
+                "id": "I17:1723;68:15864",
+                "name": "Icon",
+                "type": "VECTOR",
+                "x": 4.750000476837158,
+                "y": 11,
+                "width": 28.5,
+                "height": 22,
+                "fills": [],
+                "strokeWeight": 5,
+                "strokeAlign": "CENTER",
+                "strokeCap": "ROUND",
+                "strokeJoin": "ROUND",
+                "constraints": {
+                  "horizontal": "SCALE",
+                  "vertical": "SCALE"
+                },
+                "styleIds": {
+                  "stroke": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+                },
+                "stroke": "stroke_1qi76c8"
+              }
+            ]
+          },
+          {
+            "id": "17:1725",
+            "name": "Ground station not registered",
+            "type": "TEXT",
+            "x": 131,
+            "y": 93,
+            "width": 718,
+            "height": 62,
+            "constraints": {
+              "horizontal": "MIN",
+              "vertical": "MIN"
+            },
+            "characters": "Ground station not registered",
+            "styleIds": {
+              "fill": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+            },
+            "fill": "stroke_1qi76c8",
+            "textStyle": "text_xbah7a"
+          },
+          {
+            "id": "17:1762",
+            "name": "Group 27",
+            "type": "GROUP",
+            "x": 131,
+            "y": 202,
+            "width": 281,
+            "height": 53,
+            "children": [
+              {
+                "id": "17:1763",
+                "name": "Rectangle 6",
+                "type": "RECTANGLE",
+                "x": 131,
+                "y": 202,
+                "width": 281,
+                "height": 53,
+                "cornerRadius": 16,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "styleIds": {
+                  "fill": "S:555273f382be346c7936c671468327d04abf153e,"
+                },
+                "fill": "fill_240dv0"
+              },
+              {
+                "id": "17:1764",
+                "name": "Register ground station",
+                "type": "TEXT",
+                "x": 146,
+                "y": 214,
+                "width": 250,
+                "height": 29,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "characters": "Register ground station",
+                "textAlignHorizontal": "CENTER",
+                "textAlignVertical": "CENTER",
+                "fill": "fill_1s3vosi",
+                "textStyle": "text_1jhnc46"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "styles": {
+      "S:11c7e5aa8d90d29f32663635fa3c06a587fd9a52,": {
+        "name": "color-accent-lightest",
+        "type": "PAINT"
+      },
+      "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,": {
+        "name": "color-accent-darkest",
+        "type": "PAINT"
+      },
+      "S:555273f382be346c7936c671468327d04abf153e,": {
+        "name": "color-accent",
+        "type": "PAINT"
+      }
+    },
+    "globalVars": {
+      "styles": {
+        "fill_146i61t": [
+          {
+            "type": "SOLID",
+            "color": "#F2F9FD"
+          }
+        ],
+        "fill_16zfsl5": [
+          {
+            "type": "SOLID",
+            "color": "#FFFFFF",
+            "visible": false
+          }
+        ],
+        "stroke_1qi76c8": [
+          {
+            "type": "SOLID",
+            "color": "#041E2F"
+          }
+        ],
+        "text_xbah7a": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Bold",
+          "fontSize": 48,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 700
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        },
+        "fill_240dv0": [
+          {
+            "type": "SOLID",
+            "color": "#66B2E5"
+          }
+        ],
+        "fill_1s3vosi": [
+          {
+            "type": "SOLID",
+            "color": "#000000"
+          }
+        ],
+        "text_1jhnc46": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Regular",
+          "fontSize": 22,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 400
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        }
+      }
+    },
+    "metrics": {
+      "nodeCount": 7,
+      "maxDepth": 3,
+      "styleCount": 7,
+      "tokenCount": 3,
+      "inlineSizeKb": 2.75,
+      "dedupedSizeKb": 2.59
+    }
+  }
+}

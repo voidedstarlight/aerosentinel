@@ -15,10 +15,13 @@ export function WhepPreview({ path, label }: { path: string; label: string }) {
       const controller = new AbortController();
       let session: string | null = null;
       let watchdog: number;
+      let frame: number | undefined;
       function disconnect() {
         if (controller.signal.aborted) return;
         controller.abort();
         clearTimeout(watchdog);
+        if (frame !== undefined) element.cancelVideoFrameCallback(frame);
+        element.onplaying = null;
         peer.close();
         element.srcObject = null;
         if (session) void fetch(session, { method: "DELETE" }).catch(() => {});
@@ -35,7 +38,17 @@ export function WhepPreview({ path, label }: { path: string; label: string }) {
       peer.ontrack = ({ track }) => {
         track.onended = disconnect;
         element.srcObject = new MediaStream([track]);
-        element.onplaying = () => {
+        // The slowest preview delivers one frame every five seconds.
+        function rendered() {
+          if (controller.signal.aborted) return;
+          clearTimeout(watchdog);
+          setLive(true);
+          watchdog = window.setTimeout(disconnect, 16000);
+          frame = element.requestVideoFrameCallback(rendered);
+        }
+        if (typeof element.requestVideoFrameCallback === "function")
+          frame = element.requestVideoFrameCallback(rendered);
+        else element.onplaying = () => {
           clearTimeout(watchdog);
           setLive(true);
         };
@@ -80,9 +93,9 @@ export function WhepPreview({ path, label }: { path: string; label: string }) {
   }, [path]);
 
   return (
-    <>
+    <div className="drone-video">
       {!live && <p role="status">Waiting for {label}…</p>}
       <video ref={video} className="sensor-stream" aria-label={"Live " + label} autoPlay muted playsInline />
-    </>
+    </div>
   );
 }

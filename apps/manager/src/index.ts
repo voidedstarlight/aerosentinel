@@ -342,6 +342,7 @@ async function start() {
   const serviceVersion = z.string().min(1).max(128);
   const companionSchema = z.object({ online: z.boolean(), version: serviceVersion.nullable() });
   type Feed = {
+    ip: string;
     station: string;
     socket: WebSocket;
     status: FeedStatus;
@@ -380,16 +381,17 @@ async function start() {
     return { path: groundPath, fps: currentRate };
   });
   function telemetry() {
+    const wifiIp = companionWifi();
     const fresh = feed && Date.now() - feed.telemetryAt < 3500 ? feed : null;
     return {
       battery: feed && Date.now() - feed.telemetryAt < 6000 ? feed.battery : null,
       position: fresh?.position ?? null,
       ground: {
-        online: !!fresh, version: fresh?.groundVersion ?? null,
+        ip: fresh?.ip ?? null, online: !!fresh, version: fresh?.groundVersion ?? null,
         metrics: fresh ? droneMetrics.current("ground") : null,
       },
       companion: {
-        online: fresh?.companion?.online ?? false, version: fresh?.companion?.version ?? null,
+        ip: wifiIp, wifi: !!wifiIp, online: fresh?.companion?.online || !!wifiIp, version: fresh?.companion?.version ?? null,
         metrics: fresh?.companion?.online ? droneMetrics.current("companion") : null,
       },
     };
@@ -401,6 +403,10 @@ async function start() {
     return droneMetrics.history(source, after);
   });
   app.get("/api/drone/battery", async () => ({ battery: telemetry().battery }));
+  app.get("/api/drone/history", async (_, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return (await missionOverview(true)).recent;
+  });
   app.get("/api/drone/telemetry", async (_, reply) => {
     reply.header("Cache-Control", "no-store");
     return {...telemetry(), ...await missionOverview()};
@@ -419,6 +425,9 @@ async function start() {
     const stations = await listGroundStations(req.user);
     return {
       connected: !!feed,
+      registration: (await db.query(`SELECT
+        EXISTS(SELECT FROM ground_stations WHERE password_hash IS NOT NULL) AS ground,
+        EXISTS(SELECT FROM companion_access WHERE password_hash IS NOT NULL) AS companion`)).rows[0],
       recorder: req.user.role === "reviewer" ? null : (await db.query(
         "SELECT password_hash IS NOT NULL AS enrolled,enrollment_expires FROM companion_access"
       )).rows[0] ?? null,
@@ -547,6 +556,7 @@ async function start() {
       // Two upgrades may pass preValidation before either handler takes the slot.
       if (feed) return socket.close(1008, "Ground station already connected");
       const entry: Feed = {
+        ip: req.ip,
         station,
         socket,
         status: "off" as FeedStatus,
@@ -636,7 +646,7 @@ async function start() {
     notify("incidents", "Incident #" + id + " updated", id);
     return {};
   });
-  mediaAccess(app, broker, (station) => feed?.station === station);
+  const companionWifi = mediaAccess(app, broker, (station) => feed?.station === station);
   incidentRoutes(app, () => feed?.missions && telemetry().ground.online && feed.socket.readyState===1 ? feed : undefined);
   recordingRoutes(app);
   groundAccess(app, pin, groundPath);

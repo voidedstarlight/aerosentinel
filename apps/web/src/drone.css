@@ -1,0 +1,284 @@
+.page:has(.drone-page) {
+  max-width: 2600px;
+  padding: max(4rem, 4.84vw) 6.82vw;
+}
+.drone-page {
+  display: grid;
+  grid-template-columns: minmax(0, 836fr) minmax(0, 745fr);
+  gap: 1.44em 3.91vw;
+  font-size: clamp(16px, 1.302vw, 34px);
+  overflow-wrap: anywhere;
+  align-items: start;
+}
+.drone-page :is(section, fieldset, .camera-heading) {
+  margin: 0;
+}
+.drone-page fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.drone-page h1 {
+  font-size: 1.92em;
+  line-height: 1.3;
+  margin-bottom: 0.68rem;
+}
+.drone-page :is(h2, h3) {
+  font-size: 1em;
+  margin: 0 0 0.52em;
+  line-height: 1.3;
+}
+.drone-page .camera-heading h2 {
+  margin: 0;
+}
+.drone-page .camera-heading {
+  margin-bottom: 0.52em;
+}
+.drone-page button {
+  font-size: 0.88em;
+}
+.drone-page .line {
+  font-size: 0.8em;
+}
+.drone-page .line:before {
+  width: 42vw;
+}
+.drone-page .overview section,
+.drone-page .drone-metrics section + section,
+.drone-page .drone-left > .drone-metrics,
+.drone-page .hardware,
+.drone-page .instruments section + section,
+.drone-page .instruments + .feeds,
+.drone-page .feeds .camera-heading:not(:first-child),
+.drone-page .station-actions h2:not(:first-child),
+.drone-page .hardware > h2 + section {
+  margin-top: 1.44em;
+}
+.drone-page .drone-metrics {
+  grid-column: 1;
+}
+.drone-page .chart {
+  height: 11.76em;
+}
+.drone-page .drone-link + .drone-link {
+  margin-top: 0.2em;
+}
+.drone-page .dot {
+  width: 0.44em;
+  height: 0.44em;
+}
+.drone-page :is(.case, h2 a) {
+  text-decoration: none;
+  color: inherit;
+}
+.drone-page :is(.case, h2 a):hover {
+  text-decoration: underline;
+}
+.drone-page ul {
+  padding-left: 1.45em;
+  margin: 0.5em 0;
+}
+.drone-page li {
+  margin-bottom: 0.56em;
+}
+.drone-page small {
+  font-size: 0.88em;
+  color: #525252;
+}
+.drone-page .battery {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  font-size: 1em;
+  border-radius: 0.8em;
+  min-height: 4.56em;
+  padding: 0 1em;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.drone-page .battery div {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--green);
+  border-radius: 0.72em;
+  z-index: -1;
+}
+.drone-page .battery strong {
+  font-size: 1.16em;
+}
+.drone-page .battery small {
+  font-size: 0.72em;
+  color: inherit;
+}
+.drone-page :is(.sensor-stream, .mini) {
+  aspect-ratio: 745/374;
+  border-radius: 0.72em;
+}
+.drone-page :is(.sensor-pin, .drone-pin) {
+  background: var(--light);
+  padding: 0.4em;
+  border-radius: 0.5em;
+  box-shadow: 0 0 21px #ffffff1c;
+}
+.drone-page .drone-pin {
+  color: #0d5b8f;
+}
+.drone-page .sensor-pin {
+  width: 1.8em;
+  height: 1.8em;
+}
+.drone-page .camera-rates {
+  gap: 0.4em;
+}
+.drone-page .camera-rates button {
+  font-size: 0.8em;
+  padding: 0.25em 0.45em;
+  border-radius: 0.55em;
+}
+.drone-page .service-details {
+  gap: 0.2em 1em;
+  margin-bottom: 0.4em;
+}
+.drone-page.unregistered {
+  display: block;
+}
+.drone-page:is(.airborne, .preview) :is(.drone-left, .drone-right) {
+  display: contents;
+}
+.drone-page:is(.airborne, .preview) .instruments {
+  grid-area: 1/2;
+}
+.drone-page:is(.airborne, .preview) .drone-metrics {
+  grid-area: 3/1 / span 2;
+  margin: 0;
+}
+.drone-page:is(.airborne, .preview) .feeds {
+  grid-area: 3/2;
+  margin: 0;
+}
+.drone-page.airborne .feeds,
+.drone-page .plan {
+  grid-area: 2/1 / auto/-1;
+}
+.drone-page.airborne .hardware {
+  grid-area: 3/2;
+  margin: 0;
+}
+.drone-page.preview .hardware {
+  grid-area: 4/2;
+  margin: 0;
+  align-self: start;
+}
+.drone-page.preview {
+  grid-template-rows: auto auto auto 1fr;
+}
+.drone-page .plan {
+  position: relative;
+}
+.drone-page .plan ol,
+.drone-page .plan .decisions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.72em;
+  position: absolute;
+  inset: 1em 1em auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drone-page .plan ol li {
+  padding: 0.2em 0.5em;
+  background: var(--paper);
+  border-radius: 0.65em;
+  margin: 0;
+}
+.drone-page .plan .decisions {
+  top: auto;
+  bottom: 1em;
+  gap: 1.5em;
+}
+.drone-page .plan .decisions button {
+  font-size: 1.08em;
+}
+.drone-page .plan .decisions button:first-child {
+  background: var(--paper);
+  color: var(--red);
+}
+.drone-page .station-actions fieldset:disabled button {
+  background: #828282;
+  color: white;
+  opacity: 1;
+}
+@media (max-width: 1050px) {
+  .drone-page .plan ol,
+  .drone-page .plan .decisions {
+    position: static;
+    margin: 0.5em 0;
+    gap: 0.35em;
+  }
+  .drone-page .plan ol li {
+    background: var(--light);
+  }
+}
+@media (max-width: 850px) {
+  .drone-page {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .drone-page :is(.drone-left, .drone-right) {
+    display: contents;
+  }
+  .drone-page .instruments {
+    order: 1;
+  }
+  .drone-page .plan,
+  .drone-page .feeds {
+    order: 2;
+  }
+  .drone-page .hardware {
+    order: 3;
+  }
+  .drone-page .drone-metrics {
+    order: 4;
+  }
+  .drone-page .line:before {
+    width: 82vw;
+  }
+  .drone-page .camera-rates button {
+    min-height: 32px;
+  }
+}
+.drone-page .companion-slot:not(:empty) {
+  margin-top: 1.4em;
+}
+.drone-page .drone-video {
+  position: relative;
+}
+.drone-page .drone-video p,
+.drone-page .feeds > p {
+  display: grid;
+  place-items: center;
+  border-radius: 0.72em;
+  background: var(--ink);
+  color: var(--paper);
+  margin: 0;
+  text-align: center;
+}
+.drone-page .drone-video p {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.drone-page .feeds > p {
+  aspect-ratio: 745/374;
+}
+.drone-page .station-actions .action {
+  font-size: 1em;
+}
+.drone-page .station-actions fieldset:not(.action) > button:not(:only-child) {
+  font-size: 0.72em;
+  background: var(--light);
+}

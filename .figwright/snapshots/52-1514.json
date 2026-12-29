@@ -1,0 +1,1046 @@
+{
+  "figwrightSnapshot": 13,
+  "nodeId": "52:1514",
+  "capturedAt": "2026-12-29T01:02:16.404Z",
+  "context": {
+    "nodes": [
+      {
+        "id": "52:1514",
+        "name": "No companion initial view",
+        "type": "FRAME",
+        "x": 3920,
+        "y": 0,
+        "width": 1920,
+        "height": 2190,
+        "constraints": {
+          "horizontal": "MIN",
+          "vertical": "MIN"
+        },
+        "clipsContent": true,
+        "styleIds": {
+          "fill": "S:11c7e5aa8d90d29f32663635fa3c06a587fd9a52,"
+        },
+        "fill": "fill_146i61t",
+        "children": [
+          {
+            "id": "52:1515",
+            "name": "Menu",
+            "type": "INSTANCE",
+            "x": 36,
+            "y": 33,
+            "width": 38,
+            "height": 44,
+            "constraints": {
+              "horizontal": "MIN",
+              "vertical": "MIN"
+            },
+            "clipsContent": true,
+            "mainComponentId": "1:341",
+            "mainComponent": {
+              "id": "1:341",
+              "name": "Menu",
+              "key": "24567dd881faf2f176aa9b6d92e0a43bd48ea66a"
+            },
+            "fill": "fill_16zfsl5",
+            "children": [
+              {
+                "id": "I52:1515;68:15864",
+                "name": "Icon",
+                "type": "VECTOR",
+                "x": 4.750000476837158,
+                "y": 11,
+                "width": 28.5,
+                "height": 22,
+                "fills": [],
+                "strokeWeight": 5,
+                "strokeAlign": "CENTER",
+                "strokeCap": "ROUND",
+                "strokeJoin": "ROUND",
+                "constraints": {
+                  "horizontal": "SCALE",
+                  "vertical": "SCALE"
+                },
+                "styleIds": {
+                  "stroke": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+                },
+                "stroke": "stroke_1qi76c8"
+              }
+            ]
+          },
+          {
+            "id": "52:1517",
+            "name": "Group 27",
+            "type": "GROUP",
+            "x": 131,
+            "y": 241,
+            "width": 244,
+            "height": 53,
+            "children": [
+              {
+                "id": "52:1518",
+                "name": "Rectangle 6",
+                "type": "RECTANGLE",
+                "x": 131,
+                "y": 241,
+                "width": 244,
+                "height": 53,
+                "cornerRadius": 16,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "styleIds": {
+                  "fill": "S:555273f382be346c7936c671468327d04abf153e,"
+                },
+                "fill": "fill_240dv0"
+              },
+              {
+                "id": "52:1519",
+                "name": "Register companion",
+                "type": "TEXT",
+                "x": 147,
+                "y": 253,
+                "width": 212,
+                "height": 29,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "characters": "Register companion",
+                "textAlignHorizontal": "CENTER",
+                "textAlignVertical": "CENTER",
+                "fill": "fill_1s3vosi",
+                "textStyle": "text_1jhnc46"
+              }
+            ]
+          },
+          {
+            "id": "52:1527",
+            "name": "title",
+            "type": "GROUP",
+            "x": 131,
+            "y": 93,
+            "width": 633,
+            "height": 113,
+            "children": [
+              {
+                "id": "52:1528",
+                "name": "Companion not registered",
+                "type": "TEXT",
+                "x": 131,
+                "y": 93,
+                "width": 633,
+                "height": 62,
+                "constraints": {
+                  "horizontal": "STRETCH",
+                  "vertical": "MIN"
+                },
+                "characters": "Companion not registered",
+                "styleIds": {
+                  "fill": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+                },
+                "fill": "stroke_1qi76c8",
+                "textStyle": "text_xbah7a"
+              },
+              {
+                "id": "52:1529",
+                "name": "Ground station online up 2h 56m",
+                "type": "TEXT",
+                "x": 156,
+                "y": 174,
+                "width": 426,
+                "height": 32,
+                "fills": "mixed",
+                "constraints": {
+                  "horizontal": "STRETCH",
+                  "vertical": "MIN"
+                },
+                "characters": "Ground station online    up 2h 56m",
+                "fontSize": 25,
+                "fontName": "mixed",
+                "lineHeight": {
+                  "value": 129.99999523162842,
+                  "unit": "PERCENT"
+                },
+                "segments": [
+                  {
+                    "characters": "Ground station online",
+                    "start": 0,
+                    "end": 21,
+                    "fontName": {
+                      "family": "Geologica",
+                      "style": "Bold",
+                      "variationSettings": {
+                        "CRSV": 0,
+                        "SHRP": 0,
+                        "slnt": 0,
+                        "wght": 700
+                      }
+                    },
+                    "fontSize": 25,
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": "#041E2F"
+                      }
+                    ],
+                    "textDecoration": "NONE",
+                    "textCase": "ORIGINAL",
+                    "lineHeight": {
+                      "value": 129.99999523162842,
+                      "unit": "PERCENT"
+                    },
+                    "styleIds": {
+                      "fill": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+                    }
+                  },
+                  {
+                    "characters": "    up 2h 56m",
+                    "start": 21,
+                    "end": 34,
+                    "fontName": {
+                      "family": "Geologica",
+                      "style": "Regular",
+                      "variationSettings": {
+                        "CRSV": 0,
+                        "SHRP": 0,
+                        "slnt": 0,
+                        "wght": 400
+                      }
+                    },
+                    "fontSize": 25,
+                    "fills": [
+                      {
+                        "type": "SOLID",
+                        "color": "#525252"
+                      }
+                    ],
+                    "textDecoration": "NONE",
+                    "textCase": "ORIGINAL",
+                    "lineHeight": {
+                      "value": 129.99999523162842,
+                      "unit": "PERCENT"
+                    },
+                    "styleIds": {
+                      "fill": "S:8c55aed96ad8c0cf83cafc0320e379199070ce4d,"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "52:1530",
+                "name": "Ellipse 1",
+                "type": "ELLIPSE",
+                "x": 132,
+                "y": 185,
+                "width": 11,
+                "height": 11,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "styleIds": {
+                  "fill": "S:7df8a6a25d75645a5b05e036179c2b3f2ffe0f88,"
+                },
+                "fill": "fill_1uimllx"
+              }
+            ]
+          },
+          {
+            "id": "52:1585",
+            "name": "right-panel",
+            "type": "GROUP",
+            "x": 1044,
+            "y": 91,
+            "width": 745,
+            "height": 421,
+            "children": [
+              {
+                "id": "52:1615",
+                "name": "fpv-camera",
+                "type": "GROUP",
+                "x": 1044,
+                "y": 91,
+                "width": 745,
+                "height": 421,
+                "children": [
+                  {
+                    "id": "52:1616",
+                    "name": "Rectangle 1",
+                    "type": "RECTANGLE",
+                    "x": 1044,
+                    "y": 138,
+                    "width": 745,
+                    "height": 374,
+                    "cornerRadius": 18,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "fill": "fill_1r7ub26"
+                  },
+                  {
+                    "id": "52:1617",
+                    "name": "FPV camera",
+                    "type": "TEXT",
+                    "x": 1044,
+                    "y": 93,
+                    "width": 148,
+                    "height": 32,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "FPV camera",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_klt0kt"
+                  },
+                  {
+                    "id": "52:1618",
+                    "name": "Group 51",
+                    "type": "GROUP",
+                    "x": 1552,
+                    "y": 91,
+                    "width": 237,
+                    "height": 36,
+                    "children": [
+                      {
+                        "id": "52:1619",
+                        "name": "Group 41",
+                        "type": "GROUP",
+                        "x": 1552,
+                        "y": 91,
+                        "width": 85,
+                        "height": 36,
+                        "children": [
+                          {
+                            "id": "52:1620",
+                            "name": "Rectangle 8",
+                            "type": "RECTANGLE",
+                            "x": 1552,
+                            "y": 91,
+                            "width": 85,
+                            "height": 36,
+                            "cornerRadius": 11,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "styleIds": {
+                              "fill": "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,"
+                            },
+                            "fill": "stroke_1qi76c8"
+                          },
+                          {
+                            "id": "52:1621",
+                            "name": "0.2 fps",
+                            "type": "TEXT",
+                            "x": 1561,
+                            "y": 96,
+                            "width": 67,
+                            "height": 25,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "characters": "0.2 fps",
+                            "fill": "fill_nll9eq",
+                            "textStyle": "text_fxzvp5"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "52:1622",
+                        "name": "Group 42",
+                        "type": "GROUP",
+                        "x": 1648,
+                        "y": 91,
+                        "width": 65,
+                        "height": 36,
+                        "children": [
+                          {
+                            "id": "52:1623",
+                            "name": "Rectangle 8",
+                            "type": "RECTANGLE",
+                            "x": 1648,
+                            "y": 91,
+                            "width": 65,
+                            "height": 36,
+                            "cornerRadius": 11,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "styleIds": {
+                              "fill": "S:495761e6dc596a1de164e85470e1faf6e361cc70,"
+                            },
+                            "fill": "fill_1kdp294"
+                          },
+                          {
+                            "id": "52:1624",
+                            "name": "2 fps",
+                            "type": "TEXT",
+                            "x": 1656,
+                            "y": 96,
+                            "width": 48,
+                            "height": 25,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "characters": "2 fps",
+                            "textAlignHorizontal": "CENTER",
+                            "fill": "fill_1s3vosi",
+                            "textStyle": "text_fxzvp5"
+                          }
+                        ]
+                      },
+                      {
+                        "id": "52:1625",
+                        "name": "Group 43",
+                        "type": "GROUP",
+                        "x": 1724,
+                        "y": 91,
+                        "width": 65,
+                        "height": 36,
+                        "children": [
+                          {
+                            "id": "52:1626",
+                            "name": "Rectangle 8",
+                            "type": "RECTANGLE",
+                            "x": 1724,
+                            "y": 91,
+                            "width": 65,
+                            "height": 36,
+                            "cornerRadius": 11,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "styleIds": {
+                              "fill": "S:495761e6dc596a1de164e85470e1faf6e361cc70,"
+                            },
+                            "fill": "fill_1kdp294"
+                          },
+                          {
+                            "id": "52:1627",
+                            "name": "8 fps",
+                            "type": "TEXT",
+                            "x": 1732,
+                            "y": 96,
+                            "width": 48,
+                            "height": 25,
+                            "constraints": {
+                              "horizontal": "MIN",
+                              "vertical": "MIN"
+                            },
+                            "characters": "8 fps",
+                            "textAlignHorizontal": "CENTER",
+                            "fill": "fill_1s3vosi",
+                            "textStyle": "text_fxzvp5"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "52:1647",
+            "name": "Group 54",
+            "type": "GROUP",
+            "x": 133,
+            "y": 329,
+            "width": 836,
+            "height": 1469,
+            "children": [
+              {
+                "id": "52:1648",
+                "name": "Group 47",
+                "type": "GROUP",
+                "x": 132.99999999999994,
+                "y": 329,
+                "width": 827,
+                "height": 341,
+                "children": [
+                  {
+                    "id": "52:1649",
+                    "name": "Rectangle 9",
+                    "type": "RECTANGLE",
+                    "x": 132.99999999999994,
+                    "y": 376,
+                    "width": 827,
+                    "height": 294,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "fill": "fill_1pr4mw2"
+                  },
+                  {
+                    "id": "52:1650",
+                    "name": "(insert current chart here)",
+                    "type": "TEXT",
+                    "x": 161.99999999999994,
+                    "y": 408,
+                    "width": 262,
+                    "height": 26,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "(insert current chart here)",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_ksa7ms"
+                  },
+                  {
+                    "id": "52:1651",
+                    "name": "Latency (ms)",
+                    "type": "TEXT",
+                    "x": 132.99999999999994,
+                    "y": 329,
+                    "width": 161,
+                    "height": 32,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "Latency (ms)",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_klt0kt"
+                  }
+                ]
+              },
+              {
+                "id": "52:1652",
+                "name": "Group 48",
+                "type": "GROUP",
+                "x": 132.99999999999994,
+                "y": 705,
+                "width": 827,
+                "height": 341,
+                "children": [
+                  {
+                    "id": "52:1653",
+                    "name": "Rectangle 10",
+                    "type": "RECTANGLE",
+                    "x": 132.99999999999994,
+                    "y": 752,
+                    "width": 827,
+                    "height": 294,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "fill": "fill_1pr4mw2"
+                  },
+                  {
+                    "id": "52:1654",
+                    "name": "CPU usage",
+                    "type": "TEXT",
+                    "x": 132.99999999999994,
+                    "y": 705,
+                    "width": 133,
+                    "height": 32,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "CPU usage",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_klt0kt"
+                  },
+                  {
+                    "id": "52:1655",
+                    "name": "only ground data",
+                    "type": "TEXT",
+                    "x": 161.99999999999994,
+                    "y": 784,
+                    "width": 171,
+                    "height": 26,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "only ground data",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_ksa7ms"
+                  }
+                ]
+              },
+              {
+                "id": "52:1656",
+                "name": "Group 49",
+                "type": "GROUP",
+                "x": 132.99999999999994,
+                "y": 1081,
+                "width": 827,
+                "height": 341,
+                "children": [
+                  {
+                    "id": "52:1657",
+                    "name": "Rectangle 10",
+                    "type": "RECTANGLE",
+                    "x": 132.99999999999994,
+                    "y": 1128,
+                    "width": 827,
+                    "height": 294,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "fill": "fill_1pr4mw2"
+                  },
+                  {
+                    "id": "52:1658",
+                    "name": "Memory usage",
+                    "type": "TEXT",
+                    "x": 132.99999999999994,
+                    "y": 1081,
+                    "width": 184,
+                    "height": 32,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "Memory usage",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_klt0kt"
+                  },
+                  {
+                    "id": "52:1659",
+                    "name": "only ground data y-axis is in percentage: used memory over total memory; tooltip caption when a point is hovered should show both percentage and, in parenthesis, used amount in GiB",
+                    "type": "TEXT",
+                    "x": 161.99999999999994,
+                    "y": 1160,
+                    "width": 798,
+                    "height": 104,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "only ground data\ny-axis is in percentage: used memory over total memory; tooltip caption when a point is hovered should show both percentage and, in parenthesis, used amount in GiB",
+                    "textAutoResize": "HEIGHT",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_ksa7ms"
+                  }
+                ]
+              },
+              {
+                "id": "52:1660",
+                "name": "Group 50",
+                "type": "GROUP",
+                "x": 132.99999999999994,
+                "y": 1457,
+                "width": 836,
+                "height": 341,
+                "children": [
+                  {
+                    "id": "52:1661",
+                    "name": "Rectangle 10",
+                    "type": "RECTANGLE",
+                    "x": 132.99999999999994,
+                    "y": 1504,
+                    "width": 827,
+                    "height": 294,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "fill": "fill_1pr4mw2"
+                  },
+                  {
+                    "id": "52:1662",
+                    "name": "CPU temperature",
+                    "type": "TEXT",
+                    "x": 132.99999999999994,
+                    "y": 1457,
+                    "width": 220,
+                    "height": 32,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "CPU temperature",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_klt0kt"
+                  },
+                  {
+                    "id": "52:1663",
+                    "name": "only ground data metric collection of cpu temperature needs to be implemented in ground service",
+                    "type": "TEXT",
+                    "x": 161.99999999999994,
+                    "y": 1536,
+                    "width": 807,
+                    "height": 52,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "only ground data\nmetric collection of cpu temperature needs to be implemented in ground service",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_ksa7ms"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "52:1679",
+            "name": "ground-actions",
+            "type": "GROUP",
+            "x": 1044,
+            "y": 550,
+            "width": 645,
+            "height": 122,
+            "children": [
+              {
+                "id": "52:1680",
+                "name": "Ground station",
+                "type": "TEXT",
+                "x": 1045,
+                "y": 550,
+                "width": 190,
+                "height": 31,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "characters": "Ground station",
+                "fill": "fill_1s3vosi",
+                "textStyle": "text_17ekm1e"
+              },
+              {
+                "id": "52:1681",
+                "name": "Group 38",
+                "type": "GROUP",
+                "x": 1286,
+                "y": 635,
+                "width": 260,
+                "height": 37,
+                "children": [
+                  {
+                    "id": "52:1682",
+                    "name": "Rectangle 6",
+                    "type": "RECTANGLE",
+                    "x": 1286,
+                    "y": 635,
+                    "width": 260,
+                    "height": 37,
+                    "cornerRadius": 9,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "styleIds": {
+                      "fill": "S:fb42d273355a4d1222f958b2a1ea06157bdd6ac7,"
+                    },
+                    "fill": "fill_u4lu3v"
+                  },
+                  {
+                    "id": "52:1683",
+                    "name": "Delete ground station",
+                    "type": "TEXT",
+                    "x": 1301,
+                    "y": 639,
+                    "width": 230,
+                    "height": 29,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "Delete ground station",
+                    "textAlignVertical": "CENTER",
+                    "fill": "fill_nll9eq",
+                    "textStyle": "text_1jhnc46"
+                  }
+                ]
+              },
+              {
+                "id": "52:1684",
+                "name": "Group 27",
+                "type": "GROUP",
+                "x": 1045,
+                "y": 635,
+                "width": 221,
+                "height": 37,
+                "children": [
+                  {
+                    "id": "52:1685",
+                    "name": "Rectangle 6",
+                    "type": "RECTANGLE",
+                    "x": 1045,
+                    "y": 635,
+                    "width": 221,
+                    "height": 37,
+                    "cornerRadius": 9,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "styleIds": {
+                      "fill": "S:555273f382be346c7936c671468327d04abf153e,"
+                    },
+                    "fill": "fill_240dv0"
+                  },
+                  {
+                    "id": "52:1686",
+                    "name": "Regenerate token",
+                    "type": "TEXT",
+                    "x": 1061,
+                    "y": 639,
+                    "width": 189,
+                    "height": 29,
+                    "constraints": {
+                      "horizontal": "MIN",
+                      "vertical": "MIN"
+                    },
+                    "characters": "Regenerate token",
+                    "textAlignHorizontal": "CENTER",
+                    "textAlignVertical": "CENTER",
+                    "textAutoResize": "HEIGHT",
+                    "fill": "fill_1s3vosi",
+                    "textStyle": "text_1jhnc46"
+                  }
+                ]
+              },
+              {
+                "id": "52:1687",
+                "name": "172.20.1.21 30.78 GiB RAM 22 cores Version v0.5.8",
+                "type": "TEXT",
+                "x": 1044,
+                "y": 592,
+                "width": 645,
+                "height": 32,
+                "constraints": {
+                  "horizontal": "MIN",
+                  "vertical": "MIN"
+                },
+                "characters": "172.20.1.21    30.78 GiB RAM    22 cores    Version v0.5.8",
+                "styleIds": {
+                  "fill": "S:8c55aed96ad8c0cf83cafc0320e379199070ce4d,"
+                },
+                "fill": "fill_1cr7zmt",
+                "textStyle": "text_1mizv2n"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "styles": {
+      "S:11c7e5aa8d90d29f32663635fa3c06a587fd9a52,": {
+        "name": "color-accent-lightest",
+        "type": "PAINT"
+      },
+      "S:2d650d48cf775429add168ef719bbe9b88a9b9ab,": {
+        "name": "color-accent-darkest",
+        "type": "PAINT"
+      },
+      "S:555273f382be346c7936c671468327d04abf153e,": {
+        "name": "color-accent",
+        "type": "PAINT"
+      },
+      "S:8c55aed96ad8c0cf83cafc0320e379199070ce4d,": {
+        "name": "text-muted",
+        "type": "PAINT"
+      },
+      "S:7df8a6a25d75645a5b05e036179c2b3f2ffe0f88,": {
+        "name": "color-success",
+        "type": "PAINT"
+      },
+      "S:495761e6dc596a1de164e85470e1faf6e361cc70,": {
+        "name": "color-accent-lighter",
+        "type": "PAINT"
+      },
+      "S:fb42d273355a4d1222f958b2a1ea06157bdd6ac7,": {
+        "name": "color-danger",
+        "type": "PAINT"
+      }
+    },
+    "globalVars": {
+      "styles": {
+        "fill_146i61t": [
+          {
+            "type": "SOLID",
+            "color": "#F2F9FD"
+          }
+        ],
+        "fill_16zfsl5": [
+          {
+            "type": "SOLID",
+            "color": "#FFFFFF",
+            "visible": false
+          }
+        ],
+        "stroke_1qi76c8": [
+          {
+            "type": "SOLID",
+            "color": "#041E2F"
+          }
+        ],
+        "fill_240dv0": [
+          {
+            "type": "SOLID",
+            "color": "#66B2E5"
+          }
+        ],
+        "fill_1s3vosi": [
+          {
+            "type": "SOLID",
+            "color": "#000000"
+          }
+        ],
+        "text_1jhnc46": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Regular",
+          "fontSize": 22,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 400
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        },
+        "text_xbah7a": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Bold",
+          "fontSize": 48,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 700
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        },
+        "fill_1uimllx": [
+          {
+            "type": "SOLID",
+            "color": "#34C571"
+          }
+        ],
+        "fill_1r7ub26": [
+          {
+            "type": "IMAGE",
+            "scaleMode": "FILL"
+          }
+        ],
+        "text_klt0kt": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Bold",
+          "fontSize": 25,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 700
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        },
+        "fill_nll9eq": [
+          {
+            "type": "SOLID",
+            "color": "#FFFFFF"
+          }
+        ],
+        "text_fxzvp5": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Regular",
+          "fontSize": 20,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 400
+          }
+        },
+        "fill_1kdp294": [
+          {
+            "type": "SOLID",
+            "color": "#CFE7F7"
+          }
+        ],
+        "fill_1pr4mw2": [
+          {
+            "type": "SOLID",
+            "color": "#FFF8F8"
+          }
+        ],
+        "text_ksa7ms": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Bold",
+          "fontSize": 20,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 700
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        },
+        "text_17ekm1e": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Bold",
+          "fontSize": 25,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 700
+          }
+        },
+        "fill_u4lu3v": [
+          {
+            "type": "SOLID",
+            "color": "#E45C3A"
+          }
+        ],
+        "fill_1cr7zmt": [
+          {
+            "type": "SOLID",
+            "color": "#525252"
+          }
+        ],
+        "text_1mizv2n": {
+          "fontFamily": "Geologica",
+          "fontStyle": "Regular",
+          "fontSize": 25,
+          "fontVariationSettings": {
+            "CRSV": 0,
+            "SHRP": 0,
+            "slnt": 0,
+            "wght": 400
+          },
+          "lineHeight": {
+            "value": 129.99999523162842,
+            "unit": "PERCENT"
+          }
+        }
+      }
+    },
+    "metrics": {
+      "nodeCount": 50,
+      "maxDepth": 6,
+      "styleCount": 19,
+      "tokenCount": 7,
+      "inlineSizeKb": 16.54,
+      "dedupedSizeKb": 13.29
+    }
+  }
+}

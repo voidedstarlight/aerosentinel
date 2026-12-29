@@ -231,3 +231,13 @@ ALTER TABLE missions ADD COLUMN IF NOT EXISTS upload_hash text,
   ADD COLUMN IF NOT EXISTS recorder_generation uuid,
   ADD COLUMN IF NOT EXISTS verify_only boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS readback text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS one_reserved_mission ON missions ((true))
+  WHERE state IN ('preview','requested','preparing','unconfirmed','flying');
+ALTER TABLE missions ADD COLUMN IF NOT EXISTS approved_at timestamptz,
+  ADD COLUMN IF NOT EXISTS approved_by text,
+  ADD COLUMN IF NOT EXISTS preparing_at timestamptz,
+  ADD COLUMN IF NOT EXISTS px4_at timestamptz,
+  ADD COLUMN IF NOT EXISTS companion_at timestamptz,
+  ADD COLUMN IF NOT EXISTS airborne_at timestamptz,
+  ADD COLUMN IF NOT EXISTS landed_at timestamptz;

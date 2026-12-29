@@ -18,19 +18,6 @@ export function Token() {
     </div>
   );
 }
-export function Missions({ rows }: { rows: React.ReactNode[] }) {
-  const [all, set] = useState(false);
-  if (!rows.length) return <p>No recent missions.</p>;
-  return (
-    <>
-      <div className={all ? "" : "fade"}>{all ? rows : rows.slice(0, 2)}</div>
-      <button className="line" onClick={() => set(!all)}>
-        {all ? "Show fewer missions" : "View all missions"}
-      </button>
-    </>
-  );
-}
-
 type Detail = {
   report: "ready" | "failed" | "disabled" | "pending" | "unqueued";
   assessment_statement: string | null;
@@ -91,6 +78,8 @@ const labels: Record<string, string> = {
   "observation.merged": "Observation merged",
   "mission.check": "Mission readback requested",
   "mission.requested": "Drone mission requested",
+  "mission.approved": "Mission approved",
+  "mission.cancelled": "Mission cancelled",
   "incident.raised": "Incident triggered",
   "recording.processing": "Recording uploaded",
   "recording.ready": "Recording available",
@@ -225,10 +214,10 @@ export function Details({
         <dialog ref={mission} aria-labelledby="mission-title">
           <h3 id="mission-title">Request drone mission for #{c.id}?</h3>
           <p>
-            Both actions replace the PX4 mission with a route to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing.
+            The planned flight replaces the PX4 mission with a route to the latest reporting sensor at 15 m above launch, a 65-second hover, return and landing.
           </p>
           <p>
-            Verify assignment checks the flight controller and companion readbacks while disarmed. Confirm and launch authorizes automatic takeoff in HITL.
+            Verify assignment checks the flight controller and companion readbacks while disarmed. Review plan opens the route for approval before automatic takeoff in HITL.
           </p>
           <form method="dialog" className="inline">
             <button className="light" autoFocus>
@@ -241,7 +230,7 @@ export function Details({
               disabled={busy}
               onClick={() => void save({}, "/mission-request")}
             >
-              Confirm and launch
+              Review plan
             </button>
           </form>
         </dialog>

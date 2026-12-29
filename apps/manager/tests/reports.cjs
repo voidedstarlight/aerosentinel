@@ -121,7 +121,7 @@ test("confirmed mission persists and all verified clips produce one incident PDF
 insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'day','Processing','complete','a'),(1,'night','Processing','partial','b');`);
   const app = require("fastify")();
   app.addHook("onRequest", async (req) => {
-    req.user = { username: "Tester" };
+    req.user = { username: "Tester", role: req.headers.role };
   });
   await pg.exec(`INSERT INTO nodes(device_id,zone_id,ip,latitude,longitude) VALUES('cam','west','127.0.0.2',51,-1);
     INSERT INTO observations SELECT id,version,'cam',event_id,observation FROM incidents;`);
@@ -163,10 +163,27 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
       .statusCode,
     200,
   );
+  assert.equal(assignment, undefined);
+  const decide = (id, decision, role = "operator") => app.inject({
+    method: "POST", url: "/api/drone/plans/" + id + "/" + decision, headers: { role },
+  });
+  const firstPlan = (await missionOverview()).mission;
+  assert.equal(firstPlan.state, "preview");
+  assert.equal((await decide(firstPlan.mission_id, "confirm", "reviewer")).statusCode, 403);
+  await pg.exec("UPDATE nodes SET latitude=52 WHERE device_id='cam'");
+  assert.equal((await decide(firstPlan.mission_id, "confirm")).statusCode, 409);
+  await pg.exec("UPDATE nodes SET latitude=51 WHERE device_id='cam'");
+  assert.equal((await decide(firstPlan.mission_id, "cancel")).statusCode, 200);
+  assert.equal((await decide(firstPlan.mission_id, "confirm")).statusCode, 409);
+  assert.equal(assignment, undefined);
+  await app.inject({ method: "POST", url: url + "/mission-request" });
+  const plan = (await missionOverview()).mission;
+  assert.equal((await decide(plan.mission_id, "confirm")).statusCode, 200);
+  assert.equal((await decide(plan.mission_id, "confirm")).statusCode, 409);
   assert.deepEqual(assignment.target,{latitude:51,longitude:-1});
   assert.equal(
     (await app.inject(url)).json().events[0].type,
-    "mission.requested",
+    "mission.approved",
   );
   assert.equal((await app.inject(url + "/report.pdf")).statusCode, 404);
   assert.equal(
@@ -551,7 +568,8 @@ test("merged recordings retain per-event authorization, identity and source titl
     WHERE incident_id=1 AND version=2`);
   const flight = await load("missions").requestFlight(1,"tester","station");
   assert.equal(flight.observation_version,1);
-  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"flying"});
+  await pg.query("UPDATE missions SET state='requested' WHERE mission_id=$1",[flight.mission_id]);
+  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"flying",airborne_at:"2026-02-01T12:00:00Z"});
   const capture = randomUUID();
   t.mock.method(global,"fetch",async (path,init)=>{
     if (path.endsWith("/captures")) {
@@ -596,7 +614,10 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.equal((await post()).json().state,"Processing");
   await load("recordings").transition(1,"loiter-"+flight.mission_id,"Ready");
   assert.equal((await post()).json().state,"Ready");
-  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"landed"});
+  assert.equal((await load("missions").missionOverview()).mission.state, "flying");
+  await load("missions").updateFlight("station",{mission_id:flight.mission_id,state:"landed",landed_at:"2026-02-01T12:02:00Z"});
+  const completed = (await load("missions").missionOverview()).recent[0];
+  assert.equal(completed.landed_at - completed.airborne_at, 120000);
   const idle = (await poll(password)).json();
   assert.equal(idle.fps,0);
   assert.equal((await preview(8)).json().fps,8);

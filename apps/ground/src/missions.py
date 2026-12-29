@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from uuid import UUID
 
 from mavsdk import System
@@ -149,10 +149,13 @@ class Flights:
         airborne = False
         async for state in self.vehicle.telemetry.landed_state():
             if state == LandedState.IN_AIR:
+                if not airborne:
+                    self.status["airborne_at"] = datetime.now(timezone.utc).isoformat()
                 airborne = True
                 self.status["state"] = "flying"
             elif state == LandedState.ON_GROUND:
                 if airborne:
+                    self.status["landed_at"] = datetime.now(timezone.utc).isoformat()
                     self.status["state"] = "landed"
                     return
                 if not await first(self.vehicle.telemetry.armed()):

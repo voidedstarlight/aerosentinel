@@ -213,6 +213,9 @@ async def check_launch():
     flights.vehicle.action.arm.assert_awaited_once()
     flights.vehicle.mission_raw.start_mission.assert_awaited_once()
     assert flights.status["state"] == "landed"
+    assert datetime.fromisoformat(flights.status["airborne_at"]) <= datetime.fromisoformat(
+        flights.status["landed_at"]
+    )
 
 
 def check_upload(directory):

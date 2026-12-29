@@ -1,4 +1,5 @@
-import { Connectivity } from "./Connectivity";
+import { createPortal } from "react-dom";
+import { Connectivity, type Service } from "./Connectivity";
 import { useEffect, useRef, useState } from "react";
 import { api, type Account } from "./accounts";
 
@@ -15,9 +16,42 @@ type Registration = {
   id: string;
 };
 
-export function GroundStations({ user }: { user: Account }) {
+export type RegistrationState = { ground: boolean; companion: boolean };
+
+function Hardware({ service }: { service?: Service }) {
+  const host = service?.metrics;
+  return (
+    <div className="service-details">
+      {service?.ip && <span title="Address seen by manager">{service.ip}</span>}
+      {host && (
+        <>
+          <span>{(host.memory_total_bytes / 2 ** 30).toFixed(2)} GiB RAM</span>
+          <span>{host.cpu_count} cores</span>
+        </>
+      )}
+      <span>Version {service?.version ?? "unavailable"}</span>
+    </div>
+  );
+}
+
+export function GroundStations({
+  user,
+  locked,
+  ground,
+  air,
+  registerSlot,
+  onRegistration,
+}: {
+  user: Account;
+  locked: boolean;
+  ground?: Service;
+  air?: Service;
+  registerSlot: HTMLDivElement | null;
+  onRegistration: (value: RegistrationState) => void;
+}) {
   const [status, setStatus] = useState<{
     connected: boolean;
+    registration: RegistrationState;
     stations: Station[];
     recorder: Pick<Station, "enrolled" | "enrollment_expires"> | null;
   }>();
@@ -46,6 +80,7 @@ export function GroundStations({ user }: { user: Account }) {
         );
         if (signal.aborted) return;
         setStatus(result);
+        onRegistration(result.registration);
         setLoadFailed(false);
         // Consumption, revocation and replacement invalidate the displayed secret.
         setToken((current) =>
@@ -70,7 +105,7 @@ export function GroundStations({ user }: { user: Account }) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [revision]);
+  }, [revision, onRegistration]);
 
   useEffect(() => {
     if (!token) return;
@@ -98,43 +133,117 @@ export function GroundStations({ user }: { user: Account }) {
     !!s.enrollment_expires && Date.parse(s.enrollment_expires) > Date.now();
 
   return (
-    <section>
+    <section className="station-actions">
+      {(status?.registration.ground || status?.connected) && (
+        <>
+          <h2>Ground station</h2>
+          <Hardware service={ground} />
+        </>
+      )}
       {loadFailed && <p className="muted">Ground station list unavailable</p>}
       {user.role !== "reviewer" && (
         <>
-          {status?.stations.map((s) => (
-            <div className="action" key={s.station_id}>
-              <strong>{s.station_id}</strong>
-              {s.enrolled ? (
-                <Connectivity online={s.online} />
-              ) : pending(s) ? (
-                "Awaiting registration"
+          <fieldset disabled={locked || busy || loadFailed}>
+            {status?.stations.map((s) => (
+              <div className="action" key={s.station_id}>
+                <strong>{s.station_id}</strong>
+                {s.enrolled ? (
+                  <Connectivity online={s.online} />
+                ) : pending(s) ? (
+                  "Awaiting registration"
+                ) : (
+                  "Not registered"
+                )}
+                <button disabled={busy} onClick={() => open(s.station_id)}>
+                  {pending(s) ? "Replace token" : "Regenerate token"}
+                </button>
+                {user.role === "administrator" &&
+                  (s.enrolled || pending(s)) && (
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (
+                          !confirm(
+                            "Revoke access and any unused token for " +
+                              s.station_id +
+                              "?",
+                          )
+                        )
+                          return;
+                        setBusy(true);
+                        setError("");
+                        try {
+                          await api(
+                            "ground-stations/" + s.station_id + "/revoke",
+                            {},
+                          );
+                          refresh((n) => n + 1);
+                        } catch (e) {
+                          setError((e as Error).message);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Revoke access
+                    </button>
+                  )}
+              </div>
+            ))}
+            <button disabled={busy} onClick={() => open()}>
+              {status?.registration.ground
+                ? "Register another station"
+                : "Register ground station"}
+            </button>
+          </fieldset>
+        </>
+      )}
+      {status?.registration.companion && (
+        <>
+          <h2>Companion actions</h2>
+          <Hardware service={air} />
+        </>
+      )}
+      {user.role !== "reviewer" && (
+        <>
+          {(status?.registration.ground || status?.connected) && (
+            <fieldset
+              disabled={locked || busy || loadFailed}
+              className="action companion-actions"
+            >
+              {registerSlot && !status.recorder?.enrolled ? (
+                createPortal(
+                  <button
+                    disabled={busy || locked || loadFailed}
+                    onClick={() => open("", true)}
+                  >
+                    Register companion
+                  </button>,
+                  registerSlot,
+                )
               ) : (
-                "Not registered"
+                <button disabled={busy} onClick={() => open("", true)}>
+                  {status?.recorder?.enrolled
+                    ? "Regenerate token"
+                    : "Register companion"}
+                </button>
               )}
-              <button disabled={busy} onClick={() => open(s.station_id)}>
-                {pending(s) ? "Replace token" : "Generate token"}
-              </button>
-              {user.role === "administrator" && (s.enrolled || pending(s)) && (
+              {user.role === "administrator" && status?.recorder && (status.recorder.enrolled || pending(status.recorder)) && (
                 <button
                   className="danger"
                   disabled={busy}
                   onClick={async () => {
                     if (
                       !confirm(
-                        "Revoke access and any unused token for " +
-                          s.station_id +
-                          "?",
+                        "Revoke companion uploads and any unused registration token?",
                       )
                     )
                       return;
                     setBusy(true);
                     setError("");
                     try {
-                      await api(
-                        "ground-stations/" + s.station_id + "/revoke",
-                        {},
-                      );
+                      await api("companion/revoke", {});
                       refresh((n) => n + 1);
                     } catch (e) {
                       setError((e as Error).message);
@@ -143,47 +252,11 @@ export function GroundStations({ user }: { user: Account }) {
                     }
                   }}
                 >
-                  Revoke access
+                  Revoke companion
                 </button>
               )}
-            </div>
-          ))}
-          <button disabled={busy} onClick={() => open()}>
-            Register a ground station
-          </button>
-          <div className="action">
-            <button disabled={busy} onClick={() => open("", true)}>
-              {status?.recorder?.enrolled
-                ? "Re-register companion"
-                : "Register companion"}
-            </button>
-            {user.role === "administrator" && status?.recorder && (
-              <button
-                className="danger"
-                disabled={busy}
-                onClick={async () => {
-                  if (
-                    !confirm(
-                      "Revoke companion uploads and any unused registration token?",
-                    )
-                  )
-                    return;
-                  setBusy(true);
-                  setError("");
-                  try {
-                    await api("companion/revoke", {});
-                    refresh((n) => n + 1);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                Revoke companion
-              </button>
-            )}
-          </div>
+            </fieldset>
+          )}
           {error && !dialog.current?.open && <p role="alert">{error}</p>}
           <dialog
             ref={dialog}
@@ -327,7 +400,7 @@ export function GroundStations({ user }: { user: Account }) {
                 Close
               </button>
               {!finished && (
-                <button disabled={busy} form="ground-registration">
+                <button disabled={busy || locked} form="ground-registration">
                   {busy
                     ? "Generating…"
                     : existing && pending(existing)

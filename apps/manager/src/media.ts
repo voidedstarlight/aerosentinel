@@ -30,6 +30,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
   const grants = new Map<string, { path: string; expires: number }>();
   const loiterViewers = new Map<string, { fps: number; expires: number }>();
   let wifiUntil = 0;
+  let companionIp: string | null = null;
   let publishKey = "";
   function loiterRate() {
     let rate = 0;
@@ -42,7 +43,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
 
   async function missionActive() {
     const { rowCount } = await db.query(
-      "SELECT 1 FROM missions WHERE state NOT IN ('failed','landed','verified') LIMIT 1",
+      "SELECT 1 FROM missions WHERE state NOT IN ('failed','landed','verified','preview','cancelled') LIMIT 1",
     );
     if (rowCount) loiterViewers.clear();
     return !!rowCount;
@@ -66,6 +67,7 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
       return { fps: 0 };
     }
     if (wifiUntil <= now()) publishKey = secret();
+    companionIp = req.ip;
     wifiUntil = now() + 5;
     return { path: loiterPath, fps: loiterRate(), token: publishKey };
   });
@@ -209,4 +211,5 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
     }
     return res.code(401).send();
   });
+  return () => wifiUntil > now() ? companionIp : null;
 }

@@ -1,5 +1,6 @@
 export type Service = {
   online: boolean;
+  ip?: string | null;
   version: string | null;
   metrics?: {
     cpu_count: number;
