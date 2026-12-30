@@ -10,7 +10,7 @@ import { createPortal } from "react-dom";
 import { LngLatBounds, Map, Marker, NavigationControl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Drone, MapPin } from "lucide-react";
-import { center, positions } from "./mock";
+const center: [number, number] = [-120.5381101, 46.5717719];
 
 const MapContext = createContext<Map | null>(null);
 
@@ -44,7 +44,6 @@ export function CampusMap({
         ],
       },
       center,
-      // Fit the mock pins with padding across a 0.009° longitude span.
       zoom: Math.min(
         16,
         Math.log2(
@@ -77,17 +76,15 @@ export function CampusMap({
 
 type Point = [number, number];
 export function Pin({
-  id,
   point,
   anchor = "center",
   children,
 }: {
-  id: string;
-  point?: Point;
+  point: Point;
   anchor?: "bottom" | "center";
   children: ReactNode;
 }) {
-  const [lng, lat] = point ?? positions[id] ?? center;
+  const [lng, lat] = point;
   const map = useContext(MapContext);
   const [element] = useState(() => document.createElement("div"));
   useEffect(() => {
@@ -109,7 +106,7 @@ export function DronePin({ point, follow = false }: { point: Point; follow?: boo
     if (follow) map?.setCenter([lng, lat]);
   }, [map, follow, lng, lat]);
   return (
-    <Pin id="drone" point={point}>
+    <Pin point={point}>
       <a href="/drone" className="drone-pin" aria-label="Drone">
         <Drone />
       </a>
@@ -118,14 +115,6 @@ export function DronePin({ point, follow = false }: { point: Point; follow?: boo
 }
 
 type SensorMapStatus = { online: boolean; hasOpenIncidents: boolean };
-
-export function Mini({ kind, status }: { kind: string; status: SensorMapStatus }) {
-  return (
-    <CampusMap mini>
-      <LocationPin point={positions[kind] ?? center} status={status} />
-    </CampusMap>
-  );
-}
 
 export function FitSensors({ points, drone }: { points: Point[]; drone: Point | null }) {
   const map = useContext(MapContext);
@@ -176,7 +165,7 @@ function LocationPin({
         ? "Sensor with open incidents"
         : "Sensor with no open incidents";
     return (
-      <Pin id="location" point={point}>
+      <Pin point={point}>
         <div
           role="img"
           className={"marker " + (alert ? "alert" : "normal")}
@@ -186,7 +175,7 @@ function LocationPin({
     );
   }
   return (
-    <Pin id="location" point={point} anchor="bottom">
+    <Pin point={point} anchor="bottom">
       <MapPin className="sensor-pin" aria-label="Sensor location" />
     </Pin>
   );
@@ -324,7 +313,7 @@ export function MissionRoute({
     };
   }, [map, x, y, a, b]);
   return (
-    <Pin id="target" point={target}>
+    <Pin point={target}>
       <MapPin className="sensor-pin" aria-label="Mission target" />
     </Pin>
   );

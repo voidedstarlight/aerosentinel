@@ -13,15 +13,6 @@ import {
 export function Status({ open }: { open: boolean }) {
   return <b className={open ? "" : "closed"}>{open ? "OPEN" : "CLOSED"}</b>;
 }
-export function Token() {
-  const [show, set] = useState(false);
-  return (
-    <div className="action">
-      Registration token: {show && <mark>DEMO-8DF3</mark>}
-      <button onClick={() => set(!show)}>{show ? "Hide" : "Show"} token</button>
-    </div>
-  );
-}
 type Detail = {
   report: "ready" | "failed" | "disabled" | "pending" | "unqueued";
   assessment_statement: string | null;

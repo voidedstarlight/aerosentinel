@@ -1,13 +1,10 @@
-import { Connectivity } from "./Connectivity";
 import { DronePage, type Telemetry } from "./DronePage";
-import { Severity } from "./Severity";
 import { onNotice } from "./updates";
 import { IncidentLink } from "./IncidentLink";
 import { SensorCameras } from "./SensorCameras";
 import {
   CampusMap,
   DronePin,
-  Mini,
   Pin,
   FitSensors,
   SensorLocation,
@@ -24,8 +21,7 @@ import {
 } from "./inventory";
 import { ArrowLeft, Menu, X, LogOut } from "lucide-react";
 import { api, AccountForm, Settings, type Account } from "./accounts";
-import { incidents, sensors, type Incident, type Sensor } from "./mock";
-import { Details, Status, Token } from "./panels";
+import { Details } from "./panels";
 import pages from "./pages.json";
 import "@fontsource-variable/geologica/index.css";
 import "./style.css";
@@ -152,10 +148,6 @@ function ManagerStatus() {
 function Website({ user }: { user: Account }) {
   const [path, route] = useState(location.pathname + location.search);
   const [menu, toggle] = useState(false);
-  const [devices, setDevices] = useState(sensors);
-  const cases = incidents;
-
-
   const url = new URL(path, location.origin);
   const page = url.pathname.split("/")[1],
     id = url.searchParams.get("id");
@@ -173,7 +165,6 @@ function Website({ user }: { user: Account }) {
   useEffect(() => {
     if (record) setRegistration(undefined);
   }, [record]);
-  const sensor = devices.find((d) => d.id === id);
   function reset() {
     setRegistration(undefined);
     route(location.pathname + location.search);
@@ -206,23 +197,8 @@ function Website({ user }: { user: Account }) {
       </a>
     );
   }
-  function label(d: Pick<Sensor, "name" | "area">) {
+  function label(d: { name: string; area: string }) {
     return d.name + " (" + d.area + ")";
-  }
-  function name(key: string) {
-    const d = devices.find((d) => d.id === key);
-    return d ? label(d) : key + " (deleted)";
-  }
-  function list(rows: Incident[]) {
-    return rows.map((c) => (
-      <IncidentLink className="case" key={c.id} id={c.id} go={go}>
-        #{c.id} {c.title} {!sensor && name(c.sensor)}
-        <span>
-          <Status open={c.open} />  | {" "}
-          <Severity value={c.priority} />  |  {c.date}
-        </span>
-      </IncidentLink>
-    ));
   }
   function content() {
     if (page === "settings") return <Settings user={user} />;
@@ -255,13 +231,9 @@ function Website({ user }: { user: Account }) {
             }}
           />
         );
-      if (record || sensor) {
-        const info = record?.system_info;
-        const pending = record && !record.enrolled_at;
-        const patch = (data: Partial<Sensor>) =>
-          setDevices(
-            devices.map((d) => (d === sensor ? { ...d, ...data } : d)),
-          );
+      if (record) {
+        const info = record.system_info;
+        const pending = !record.enrolled_at;
         return (
           <div className="columns sensor-detail">
             <div>
@@ -273,51 +245,40 @@ function Website({ user }: { user: Account }) {
                 >
                   <ArrowLeft />
                 </button>
-                Sensor {record?.device_id ?? sensor?.name}
+                Sensor {record.device_id}
               </h1>
-              {record ? (
-                <p className="muted">
-                  {sensorStatus(record)}  |  {record.zone_id}  |  {record.ip}
-                  <br />
-                  Sensor → manager {record.metrics?.clock_skew
-                    ? "unavailable (check clock sync)"
-                    : record.metrics?.one_way_ms == null
-                      ? "unavailable"
-                      : `${record.metrics.one_way_ms} ms`}
-                  {record.metrics && (
-                    <>  |  Up {uptime(record.metrics.host_uptime_seconds)}</>
-                  )}
-                  {info && (
-                    <>
-                      <br />
-                      Sources:{" "}
-                      {info.sources
-                        .map((source) => source.description)
-                        .join(", ") || "None"}
-                      <br />
-                      Software version {info.version}
-                      {info.cpu_count != null && (
-                        <>  |  CPUs: {info.cpu_count}</>
-                      )}
-                      {info.memory_total_bytes != null && (
-                        <>
-                            |  Memory:{" "}
-                          {(info.memory_total_bytes / 2 ** 30).toFixed(2)} GiB
-                        </>
-                      )}
-                    </>
-                  )}
-                </p>
-              ) : (
-                sensor && (
-                  <p className="muted">
-                    {sensor.archived ? "Archived" : <Connectivity online />}  | {" "}
-                    {sensor.sources}  |  Up {sensor.uptime} days
+              <p className="muted">
+                {sensorStatus(record)}  |  {record.zone_id}  |  {record.ip}
+                <br />
+                Sensor → manager {record.metrics?.clock_skew
+                  ? "unavailable (check clock sync)"
+                  : record.metrics?.one_way_ms == null
+                    ? "unavailable"
+                    : `${record.metrics.one_way_ms} ms`}
+                {record.metrics && (
+                  <>  |  Up {uptime(record.metrics.host_uptime_seconds)}</>
+                )}
+                {info && (
+                  <>
                     <br />
-                    172.20.1.82  |  Software version {sensor.version}
-                  </p>
-                )
-              )}
+                    Sources:{" "}
+                    {info.sources
+                      .map((source) => source.description)
+                      .join(", ") || "None"}
+                    <br />
+                    Software version {info.version}
+                    {info.cpu_count != null && (
+                      <>  |  CPUs: {info.cpu_count}</>
+                    )}
+                    {info.memory_total_bytes != null && (
+                      <>
+                          |  Memory:{" "}
+                        {(info.memory_total_bytes / 2 ** 30).toFixed(2)} GiB
+                      </>
+                    )}
+                  </>
+                )}
+              </p>
               {pending ? (
                 manage ? (
                   <>
@@ -356,7 +317,7 @@ function Website({ user }: { user: Account }) {
                   <SensorCharts key={id} device={id} />
                 </Suspense>
               )}
-              {manage && record && (
+              {manage && (
                 <Registration
                   key={id + (pending ? ":new" : ":registered")}
                   record={record}
@@ -366,80 +327,22 @@ function Website({ user }: { user: Account }) {
                   refresh={inventory.refresh}
                 />
               )}
-              {manage && !record && sensor && (
-                <section>
-                  <h2>Device Actions</h2>
-                  {(["name", "area"] as const).map((field) => (
-                    <div className="action" key={field}>
-                      {field === "name" ? "Sensor" : "Area"} name:{" "}
-                      <mark>{sensor[field]}</mark>
-                      <button
-                        onClick={() => {
-                          const value = prompt("Rename", sensor[field])?.trim();
-                          if (value) patch({ [field]: value });
-                        }}
-                      >
-                        Rename
-                      </button>
-                    </div>
-                  ))}
-                  <Token key={sensor.id} />
-                  <p>
-                    <button
-                      className="amber"
-                      onClick={() => patch({ archived: !sensor.archived })}
-                    >
-                      {sensor.archived ? "Restore" : "Archive"} sensor
-                    </button>
-                  </p>
-                  {admin && (
-                    <button
-                      className="danger"
-                      onClick={() => {
-                        if (confirm("Delete this sensor?")) {
-                          setDevices(devices.filter((d) => d !== sensor));
-                          go("/sensors");
-                        }
-                      }}
-                    >
-                      Delete sensor
-                    </button>
-                  )}
-                </section>
-              )}
             </div>
             <div>
-              {record ? (
-                record.longitude != null && record.latitude != null ? (
-                  <SensorLocation
-                    heading={label({ name: record.device_id, area: record.zone_id })}
-                    status={{ online: record.online, hasOpenIncidents: record.incidents.length > 0 }}
-                    point={[record.longitude, record.latitude]}
-                  />
-                ) : (
-                  !pending && <p>Location unavailable</p>
-                )
-              ) : sensor && (
-                <>
-                  <h2>{label(sensor)}</h2>
-                  <Mini
-                    kind={id}
-                    status={{
-                      online: !sensor.archived,
-                      hasOpenIncidents: cases.some((c) => c.sensor === id && c.open),
-                    }}
-                  />
-                </>
+              {record.longitude != null && record.latitude != null ? (
+                <SensorLocation
+                  heading={label({ name: record.device_id, area: record.zone_id })}
+                  status={{ online: record.online, hasOpenIncidents: record.incidents.length > 0 }}
+                  point={[record.longitude, record.latitude]}
+                />
+              ) : (
+                !pending && <p>Location unavailable</p>
               )}
               {!pending && (
                 <>
                   <h2>Incidents on this sensor</h2>
-                  {record ? (
-                    <IncidentList key={id} device={id} go={go} />
-                  ) : (
-                    list(cases.filter((c) => c.sensor === id))
-                  )}
-                  {record && <SensorCameras sensor={record} />}
+                  <IncidentList key={id} device={id} go={go} />
+                  <SensorCameras sensor={record} />
                 </>
               )}
             </div>
@@ -469,7 +372,7 @@ function Website({ user }: { user: Account }) {
         {mapped.map((d) => {
           const n = d.incidents;
           return (
-            <Pin key={d.id} id={d.id} point={d.point}>
+            <Pin key={d.id} point={d.point}>
               <button
                 className={"marker " + (n ? "alert" : "normal")}
                 onClick={() => go("/sensors?id=" + encodeURIComponent(d.id))}
