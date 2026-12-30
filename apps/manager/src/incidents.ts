@@ -1,4 +1,4 @@
-import { requestFlight } from "./missions";
+import { requestFlight, previewStatus } from "./missions";
 import { severities } from "./assessment";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -11,7 +11,7 @@ const params = z.object({ id: incidentId });
 export function incidentRoutes(
   app: FastifyInstance,
   station?: () =>
-    { station: string; verifyMission?: boolean; socket: { send(data: string): void } } | undefined,
+    { station: string; verifyMission?: boolean; previewMission?: "physical" | "hitl"; preview?: z.infer<typeof previewStatus>; socket: { send(data: string): void } } | undefined,
 ) {
   app.get("/api/incidents/:id", async (req, res) => {
     const { id } = params.parse(req.params);
@@ -74,10 +74,19 @@ export function incidentRoutes(
     if (launch && !link)
       return res.code(503).send({ error: "Mission service unavailable" });
 
+    const preview = link?.preview;
+    const approval = z.object({mode: z.enum(["physical", "hitl"])}).safeParse(req.body);
+    if (launch && (!preview || preview.mission_id !== id || preview.state !== "ready" ||
+        !preview.origin || !preview.verified_at || preview.mode !== link?.previewMission ||
+        !approval.success || approval.data.mode !== preview.mode))
+      return res.code(409).send({ error: "PX4 has not verified this plan. Check the ground station." });
+
     // Only one decision can claim a pending plan. Never retarget a reviewed route.
     const { rows } = await db.query(
       `WITH decided AS (
          UPDATE missions m SET state=CASE WHEN $2 THEN 'requested' ELSE 'cancelled' END,
+           readback=CASE WHEN $2 THEN 'px4' END,
+           px4_at=CASE WHEN $2 THEN $5::timestamptz END,
            approved_at=CASE WHEN $2 THEN now() END, approved_by=CASE WHEN $2 THEN $3::text END
          WHERE mission_id=$1 AND state='preview' AND NOT verify_only
            AND (NOT $2 OR (station=$4 AND EXISTS (
@@ -95,11 +104,11 @@ export function incidentRoutes(
        )
        SELECT mission_id,incident_id,observation_version,sensor_id,approved_at AS requested_at,
          json_build_object('latitude',latitude,'longitude',longitude) target FROM decided`,
-      [id, launch, req.user.username, link?.station ?? null],
+      [id, launch, req.user.username, link?.station ?? null, preview?.verified_at ?? null],
     );
     const mission = rows[0];
     if (!mission) return res.code(409).send({ error: "Plan changed or no longer available. Review the latest incident." });
-    if (launch && link) link.socket.send(JSON.stringify({ mission }));
+    if (link) link.socket.send(JSON.stringify(launch ? { startMission: mission } : { cancelPreview: id }));
     broadcast("incidents", launch ? "Mission approved" : "Mission cancelled", mission.incident_id);
     return { ok: true };
   });
@@ -117,7 +126,7 @@ export function incidentRoutes(
       if (!incident.rowCount)
         return res.code(404).send({ error: "Open incident not found" });
       const link = station?.();
-      if (!link || (verifyOnly && !link.verifyMission))
+      if (!link || (verifyOnly ? !link.verifyMission : !link.previewMission))
         return res.code(503).send({ error: "Mission service unavailable" });
       const mission = await requestFlight(id, req.user.username, link.station, verifyOnly);
       if (!mission)
@@ -126,7 +135,7 @@ export function incidentRoutes(
           .send({
             error: "Mission already active or latest sensor location unavailable",
           });
-      if (verifyOnly) link.socket.send(JSON.stringify({ verifyMission: mission }));
+      link.socket.send(JSON.stringify(verifyOnly ? { verifyMission: mission } : { previewMission: mission }));
       const label = verifyOnly ? "Mission check requested" : "Drone mission requested";
       broadcast("incidents", label + " for #" + id, id);
       return { ok: true };

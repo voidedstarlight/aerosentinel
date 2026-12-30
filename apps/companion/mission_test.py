@@ -160,19 +160,23 @@ async def check_dynamic_plan():
         radio.record("ready", key.bytes)
         heartbeat(radio, True)
         mission.download_mission.return_value = plan(origin, target)
-        flights.status = {"mission_id": str(key)}
-        await flights.prepare(job)
-        assert flights.status["readback"] == "both"
+        flights.request(job, action="previewMission")
+        await flights.task
+        assert flights.preview["state"] == "ready"
+        assert flights.status is None
         items = mission.upload_mission.await_args.args[0]
         assert [(i.x, i.y) for i in items] == [
             (round(lat * 1e7), round(lon * 1e7))
             for lat, lon in (origin, target, origin, origin)
         ]
     heartbeat(radio, False)
-    flights.status = {}
+    async def request(action):
+        flights.request(job, action=action)
+        await flights.task
+
     with patch("missions.logging.exception"):
-        await flights.run(job)
-    assert flights.status["state"] == "failed"
+        await request("previewMission")
+    assert flights.preview["state"] == "failed"
     assert mission.upload_mission.await_count == 2
 
     heartbeat(radio, True)
@@ -180,8 +184,8 @@ async def check_dynamic_plan():
     mission.start_mission = AsyncMock()
     mission.download_mission.return_value[1].x += 1
     with patch("missions.logging.exception"):
-        await flights.run(job, verify_only=True)
-    assert flights.status == {"state": "failed"}
+        await request("verifyMission")
+    assert flights.status["state"] == "failed"
     mission.download_mission.return_value = plan(origin, target)
 
     # A normal ready response cannot satisfy a readback-only request.
@@ -191,8 +195,9 @@ async def check_dynamic_plan():
 
     radio.send = no_response
     with patch("missions.logging.exception"):
-        await flights.run(job, verify_only=True)
-    assert flights.status == {"state": "failed", "readback": "px4"}
+        flights.status = None
+        await request("verifyMission")
+    assert flights.status["state"] == "failed" and flights.status["readback"] == "px4"
 
     pi = mav.MAVLink(None, srcSystem=radio.system, srcComponent=COMPONENT)
     def respond(packet):
@@ -201,7 +206,7 @@ async def check_dynamic_plan():
 
     radio.send = respond
     flights.status = None
-    flights.request(job, verify_only=True)
+    flights.request(job, action="verifyMission")
     await flights.task
     assert flights.status["state"] == "verified"
     assert flights.status["readback"] == "both"
@@ -209,26 +214,64 @@ async def check_dynamic_plan():
     mission.start_mission.assert_not_awaited()
 
 
-async def check_launch():
+    # Physical mode requires a fresh, explicitly non-HIL heartbeat.
+    with patch.dict(os.environ, FLIGHT_MODE="physical"):
+        flights = Flights(radio)
+    flights.connected = True
+    flights.vehicle = SimpleNamespace(telemetry=telemetry, mission_raw=mission,
+                                      action=SimpleNamespace(arm=AsyncMock()))
+    radio.samples.pop("hitl")
+    with patch("missions.logging.exception"):
+        await request("previewMission")
+    assert flights.preview["state"] == "failed"
+    heartbeat(radio, False)
+    await request("previewMission")
+    assert flights.preview["state"] == "ready"
+    await flights.cancel(job["mission_id"])
+    flights.request(job, action="startMission")
+    assert flights.status["state"] == "failed"
+    flights.vehicle.action.arm.assert_not_awaited()
+
+    def acknowledge(packet):
+        assert bytes(packet.payload[:4]) == b"ASA1"
+        radio.record("ready", bytes(packet.payload[4:20]))
+    radio.send = acknowledge
+    for change in ("route", "heartbeat", "position", "expired"):
+        job["mission_id"] = str(uuid.uuid4())
+        heartbeat(radio, False)
+        await request("previewMission")
+        assert flights.preview["state"] == "ready"
+        if change == "route":
+            mission.download_mission.return_value[1].x += 1
+        elif change == "heartbeat":
+            heartbeat(radio, True)
+        elif change == "position":
+            position.latitude_deg += 0.001
+        else:
+            flights.pending = (*flights.pending[:3], 0)
+        with patch("missions.logging.exception"):
+            await request("startMission")
+        assert flights.status["state"] == "failed"
+        flights.vehicle.action.arm.assert_not_awaited()
+        mission.download_mission.return_value = plan(origin, target)
+        position.latitude_deg = origin[0]
+
     async def states():
         assert flights.status["state"] == "unconfirmed"
         yield LandedState.IN_AIR
         assert flights.status["state"] == "flying"
         yield LandedState.ON_GROUND
 
-    radio = Companion()
-    heartbeat(radio, True)
-    flights = Flights(radio)
-    flights.prepare = AsyncMock()
-    flights.status = {"state": "preparing"}
-    flights.vehicle = SimpleNamespace(
-        telemetry=SimpleNamespace(landed_state=states),
-        action=SimpleNamespace(arm=AsyncMock()),
-        mission_raw=SimpleNamespace(start_mission=AsyncMock(side_effect=TimeoutError)),
-    )
-
+    telemetry.landed_state = states
+    mission.start_mission.side_effect = TimeoutError
+    job["mission_id"] = str(uuid.uuid4())
+    mission.upload_mission.reset_mock()
+    await request("previewMission")
+    flights.vehicle.action.arm.assert_not_awaited()
+    mission.start_mission.assert_not_awaited()
     with patch("missions.logging.exception") as warning:
-        await flights.run({})
+        await request("startMission")
+    mission.upload_mission.assert_awaited_once()
     warning.assert_called_once()
     flights.vehicle.action.arm.assert_awaited_once()
     flights.vehicle.mission_raw.start_mission.assert_awaited_once()
@@ -278,4 +321,3 @@ if __name__ == "__main__":
         test_flight(Path(tmp))
         check_upload(Path(tmp))
     asyncio.run(check_dynamic_plan())
-    asyncio.run(check_launch())

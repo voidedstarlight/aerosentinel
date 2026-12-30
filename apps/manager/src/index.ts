@@ -1,5 +1,5 @@
 import { fpvRecorder } from "./fpv";
-import { missionOverview, flightStatus, updateFlight, captureStatus, updateCapture } from "./missions";
+import { missionOverview, previewStatus, flightStatus, updateFlight, captureStatus, updateCapture } from "./missions";
 import { DroneMetrics, companionMetrics, hostMetrics } from "./droneMetrics";
 import { recordingRoutes } from "./recordings";
 import { incidentRoutes } from "./incidents";
@@ -354,6 +354,8 @@ async function start() {
     companion: z.infer<typeof companionSchema> | null;
     missions?: boolean;
     verifyMission?: boolean;
+    previewMission?: "hitl" | "physical";
+    preview?: z.infer<typeof previewStatus>;
     telemetryAt: number;
   };
   const droneMetrics = new DroneMetrics();
@@ -415,7 +417,11 @@ async function start() {
   });
   app.get("/api/drone/telemetry", async (_, reply) => {
     reply.header("Cache-Control", "no-store");
-    return {...telemetry(), ...await missionOverview()};
+    const overview = await missionOverview();
+    const preview = feed?.preview;
+    if (preview && overview.mission?.state === "preview" && preview.mission_id === overview.mission.mission_id)
+      overview.mission.preview = preview;
+    return {...telemetry(), ...overview};
   });
   async function listGroundStations(user: User) {
     if (user.role === "reviewer") return [];
@@ -599,6 +605,8 @@ async function start() {
             position: positionSchema.nullish(),
             missions: z.boolean().optional(),
             verifyMission: z.boolean().optional(),
+            previewMission: z.enum(["hitl", "physical"]).optional(),
+            preview: previewStatus.optional(),
             flight: flightStatus.optional(),
             capture: captureStatus.optional(),
             groundVersion: serviceVersion.optional(),
@@ -616,6 +624,8 @@ async function start() {
         entry.telemetryAt = received;
         entry.missions = report.data.missions;
         entry.verifyMission = report.data.verifyMission;
+        entry.previewMission = report.data.previewMission;
+        entry.preview = report.data.preview;
         if (report.data.capture) updateCapture(station, report.data.capture).catch(e => app.log.error(e));
         if (report.data.flight)
           updateFlight(station, report.data.flight)

@@ -46,13 +46,14 @@ async def session(socket, companion):
         try:
             async for message in socket:
                 command = json.loads(message)
-                if "verifyMission" in command:
-                    if companion and getattr(companion, "flights", None):
-                        companion.flights.request(command["verifyMission"], verify_only=True)
+                if "cancelPreview" in command:
+                    if companion and companion.flights:
+                        await companion.flights.cancel(command["cancelPreview"])
                     continue
-                if "mission" in command:
-                    if companion and getattr(companion, "flights", None):
-                        companion.flights.request(command["mission"])
+                action = next((a for a in ("previewMission", "verifyMission", "startMission") if a in command), None)
+                if action:
+                    if companion and companion.flights:
+                        companion.flights.request(command[action], action=action)
                     continue
                 fps = command["fps"]
                 if not enabled or fps == rate or fps not in (0, 0.2, 2, 8):
@@ -82,6 +83,9 @@ async def session(socket, companion):
             if companion:
                 if flights := getattr(companion, "flights", None):
                     payload["missions"] = True
+                    payload["previewMission"] = flights.mode
+                    if preview := flights.preview_report():
+                        payload["preview"] = preview
                     payload["verifyMission"] = True
                     if flights.status:
                         payload["flight"] = flights.status

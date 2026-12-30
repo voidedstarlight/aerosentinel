@@ -102,11 +102,12 @@ edit the plan in QGroundControl during dispatch or execution.
    Only the recorder receives these credentials. Export LOITER_DEVICE before
    installation to override Canon Digital Camera discovery in /dev/v4l/by-id. Verify 1280x720 at
    25 fps with FFmpeg. Only the monitor owns the UART.
-3. Use this build for supervised PX4 HITL only. Set the simulator home
-   near the test sensor. Each dispatch uses the current PX4 position for
-   takeoff, return and landing, and the manager's sensor coordinates for
-   observation. Ground performs no route validation. A fresh autopilot
-   heartbeat with the HIL flag is required before upload and arming.
+3. Ground defaults to `FLIGHT_MODE=hitl`. For supervised physical operation,
+   set `FLIGHT_MODE=physical` in the ground .env and recreate the ground
+   service. A fresh PX4 heartbeat must match the selected mode. Check
+   the approved route, clearance, geofence, battery and pilot override
+   before requesting a plan. The application does not check obstacles.
+   The launch position is also the return and landing point.
 4. Verify the MissionRaw plan, 65 s hold, return waypoint and landing. Check both
    forwarded TUNNEL messages (ASA1 assignment and ASR1 readiness) and
    mission readback. Ensure TELEM2 streams GLOBAL_POSITION_INT more than
@@ -114,25 +115,23 @@ edit the plan in QGroundControl during dispatch or execution.
    and EXTENDED_SYS_STATE. Verify that PX4 accepts the requested waypoint
    radius and that the aircraft reliably enters the 3 m trigger radius.
 
-### Verify assignment in HITL
+### Review and launch
 
-With PX4 disarmed and the simulated home and GPS ready, open an active
-sensor incident and select **Request drone mission → Verify assignment**.
-This replaces the PX4 mission. The ground station downloads all four items,
-then sends an AST1 check with the assignment ID and observation coordinates.
-The Pi requests the mission over TELEM2 and replies with ASC1 for the same
-ID after validating it. A check never arms PX4 or enables recording.
+**Request drone mission → Review plan** immediately replaces the onboard
+mission while disarmed. Ground uploads and reads back all four items.
+The map uses the verified launch coordinates once the check completes.
+Cancel stops the request and leaves any uploaded mission on PX4.
 
-On **Drone**, look for **PX4 and companion verified** in Recent missions.
-If only PX4 verified, inspect the Pi monitor and both directions of TUNNEL
-forwarding. If PX4 is unconfirmed, check the HITL heartbeat, health and
-MissionRaw upload/download. Allow 50 seconds for preparation. After the
-check finishes, download the plan in QGroundControl and compare the target
-against the displayed coordinates. Repeat after changing the test sensor
-location to confirm a fresh assignment.
+Approval is available for two minutes after verification. **Confirm physical
+takeoff** or **Confirm mission** begins the launch sequence immediately.
+The Pi checks the assignment and recorder readiness. Ground downloads the
+installed route again without uploading, checks the mode, launch position
+and aircraft readiness, then arms and starts the mission. Finish these
+checks within the approval window. After cancellation, expiry or a failed
+check, review a fresh plan before dispatch.
 
-**Confirm and launch** creates a new assignment and repeats both readbacks.
-It also requires recorder readiness and authorizes automatic takeoff.
+The separate mission-check API uses AST1/ASC1 for readback without recording
+or launching. It also replaces the onboard mission.
 
 The manager sends the assignment over its existing authenticated ground
 WebSocket. The ground station uses the router's additional local UDP port

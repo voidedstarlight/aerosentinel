@@ -17,6 +17,11 @@ const DroneCharts = lazy(async () => ({
 }));
 type Flight = {
   mission_id: string;
+  preview?: {
+    mode: "physical" | "hitl";
+    state: "uploading" | "ready" | "failed" | "expired";
+    origin?: Point;
+  };
   incident_id: number;
   sensor_id: string;
   state: string;
@@ -230,6 +235,9 @@ function Plan({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const preview = flight.preview;
+  const ready = preview?.state === "ready" && !!preview.origin;
+  const mode = preview?.mode === "physical" ? "Physical flight" : "HITL";
   const distance = origin
     ? Math.round(
         LngLat.convert(origin).distanceTo(
@@ -238,18 +246,9 @@ function Plan({
       ) + " m "
     : "";
   async function decide(decision: "confirm" | "cancel") {
-    if (
-      decision === "confirm" &&
-      !confirm(
-        "Authorize automatic HITL takeoff for incident #" +
-          flight.incident_id +
-          "? Monitor PX4 in QGroundControl.",
-      )
-    )
-      return;
     setBusy(true);
     try {
-      await api("drone/plans/" + flight.mission_id + "/" + decision, {});
+      await api("drone/plans/" + flight.mission_id + "/" + decision, { mode: preview?.mode });
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -271,16 +270,24 @@ function Plan({
           </li>
         ))}
       </ol>
+      <p role="status">
+        {preview && <strong>{mode} · </strong>}
+        {!preview ? "Waiting for ground station…"
+          : preview.state === "failed" ? "PX4 verification failed. Cancel and check the aircraft."
+          : preview.state === "expired" ? "Plan expired. Cancel and request a new plan."
+          : ready ? "PX4 route verified. Confirm to arm and take off automatically after final checks. Cancel leaves the uploaded route on PX4."
+          : "Uploading route and checking PX4 readback…"}
+      </p>
       {canAct && (
         <div className="decisions">
           <button disabled={busy} onClick={() => decide("cancel")}>
             Cancel mission
           </button>
           <button
-            disabled={busy || !online || !origin}
+            disabled={busy || !online || !origin || !ready}
             onClick={() => decide("confirm")}
           >
-            Confirm mission
+            {preview?.mode === "physical" ? "Confirm physical takeoff" : "Confirm mission"}
           </button>
         </div>
       )}
@@ -393,9 +400,9 @@ export function DronePage({
         <Plan
           key={flight.mission_id}
           flight={flight}
-          origin={origin}
+          origin={flight.preview?.origin ?? origin}
           canAct={user.role !== "reviewer"}
-          online={!!t?.ground.online}
+          online={!!t?.ground.online && !!origin}
         />
       )}
       <div className="drone-right">

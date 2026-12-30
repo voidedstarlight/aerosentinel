@@ -209,9 +209,11 @@
   border-radius: 0.65em;
   margin: 0;
 }
+.drone-page .plan p {
+  text-align: center;
+}
 .drone-page .plan .decisions {
-  top: auto;
-  bottom: 1em;
+  position: static;
   gap: 1.5em;
 }
 .drone-page .plan .decisions button {

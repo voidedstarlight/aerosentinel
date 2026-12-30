@@ -281,7 +281,7 @@ export function Details({
             The route sends the drone to the latest reporting sensor at 15 m above the launch position, hovers for 65 seconds while recording video, then returns for landing.
           </p>
           <p>
-            Verify the generated mission plan in the next page.
+            Review plan replaces the mission on PX4 and checks it before takeoff. The aircraft stays disarmed until you confirm.
           </p>
           <form method="dialog" className="inline">
             <button className="mission-cancel" autoFocus>

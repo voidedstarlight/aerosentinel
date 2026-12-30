@@ -136,13 +136,15 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   });
   await pg.exec(`INSERT INTO nodes(device_id,zone_id,ip,latitude,longitude) VALUES('cam','west','127.0.0.2',51,-1);
     INSERT INTO observations SELECT id,version,'cam',event_id,observation FROM incidents;`);
-  let assignment, check;
+  let assignment, check, preview;
   const station = {
     station: "test",
     verifyMission: false,
+    previewMission: "physical",
     socket: { send(data) {
       const command = JSON.parse(data);
-      assignment = command.mission;
+      assignment = command.startMission;
+      preview = command.previewMission;
       check = command.verifyMission;
     } },
   };
@@ -176,11 +178,14 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   );
   assert.equal(assignment, undefined);
   const decide = (id, decision, role = "operator") => app.inject({
-    method: "POST", url: "/api/drone/plans/" + id + "/" + decision, headers: { role },
+    method: "POST", url: "/api/drone/plans/" + id + "/" + decision, headers: { role }, payload: {mode: "physical"},
   });
   const firstPlan = (await missionOverview()).mission;
   assert.equal(firstPlan.state, "preview");
   assert.equal((await decide(firstPlan.mission_id, "confirm", "reviewer")).statusCode, 403);
+  assert.equal(preview.mission_id, firstPlan.mission_id);
+  assert.equal((await decide(firstPlan.mission_id, "confirm")).statusCode, 409);
+  station.preview = {mission_id: preview.mission_id, mode: "physical", state: "ready", verified_at: new Date().toISOString(), origin: [-1,51]};
   await pg.exec("UPDATE nodes SET latitude=52 WHERE device_id='cam'");
   assert.equal((await decide(firstPlan.mission_id, "confirm")).statusCode, 409);
   await pg.exec("UPDATE nodes SET latitude=51 WHERE device_id='cam'");
@@ -189,6 +194,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   assert.equal(assignment, undefined);
   await app.inject({ method: "POST", url: url + "/mission-request" });
   const plan = (await missionOverview()).mission;
+  assert.equal((await decide(plan.mission_id, "confirm")).statusCode, 409);
+  station.preview.mission_id = preview.mission_id;
   assert.equal((await decide(plan.mission_id, "confirm")).statusCode, 200);
   assert.equal((await decide(plan.mission_id, "confirm")).statusCode, 409);
   assert.deepEqual(assignment.target,{latitude:51,longitude:-1});

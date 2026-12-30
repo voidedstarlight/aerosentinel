@@ -27,6 +27,14 @@ export async function updateCapture(station: string, status: z.infer<typeof capt
   );
 }
 
+export const previewStatus = z.object({
+  mission_id: z.uuid(),
+  mode: z.enum(["physical", "hitl"]),
+  state: z.enum(["uploading", "ready", "failed", "expired"]),
+  verified_at: z.iso.datetime({ offset: true }).optional(),
+  origin: z.tuple([z.number(), z.number()]).optional(),
+});
+
 export const flightStatus = z.object({
   mission_id: z.uuid(),
   assignment_sent_at: z.iso.datetime({ offset: true }).optional(),
