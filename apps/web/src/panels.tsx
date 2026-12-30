@@ -57,6 +57,7 @@ type Detail = {
     created_at: string;
   }[];
   media: {
+    fpv: boolean;
     title: string | null;
     start: string | null;
     end: string | null;
@@ -150,8 +151,8 @@ const clipTime = (value: string) =>
 function reportStatus(c: Detail) {
   if (c.report === "disabled") return "Report generation is not configured.";
   if (c.report === "failed") return "Report generation failed.";
-  if (c.media.some((m) => m.state === "Pending" || m.state === "Processing"))
-    return "Waiting for all recordings to be verified…";
+  if (c.media.some((m) => !m.fpv && (m.state === "Pending" || m.state === "Processing")))
+    return "Waiting for report recordings to be verified…";
   return c.report === "unqueued"
     ? "No report available."
     : "Generating incident report…";
@@ -415,7 +416,7 @@ export function Details({
           <h2>{sensorHeading}</h2>
         )}
         {!c.media.length && <p>No recordings attached.</p>}
-        {c.media.some((m) => m.state === "Pending") && (
+        {c.media.some((m) => !m.fpv && m.state === "Pending") && (
           <RecordingProgress
             observedAt={
               c.observations.at(-1)?.observed_at ?? observation.observed_at
@@ -432,6 +433,7 @@ export function Details({
                   m.end &&
                   ` · ${clipTime(m.start)}–${clipTime(m.end)}`}
               </summary>
+              {m.fpv && <p>Excluded from AI reports</p>}
               {m.coverage === "partial" && <p>Partial recording</p>}
               {m.state === "Ready" ? (
                 <>

@@ -27,7 +27,7 @@ export function incidentRoutes(
              WHEN NOT $2::boolean THEN 'disabled'
              WHEN r.incident_id IS NULL THEN 'unqueued'
              ELSE 'pending' END report,
-        ARRAY(SELECT json_build_object('name',asset_id,'state',state,'coverage',coverage,'title',title,'start',started_at,'end',ended_at)
+        ARRAY(SELECT json_build_object('name',asset_id,'fpv',fpv,'state',state,'coverage',coverage,'title',title,'start',started_at,'end',ended_at)
               FROM assets WHERE incident_id=i.id ORDER BY version,started_at,asset_id) media,
         ARRAY(SELECT to_jsonb(e) FROM incident_events e WHERE incident_id=i.id
               ORDER BY occurred_at DESC,id DESC) events,

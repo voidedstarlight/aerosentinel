@@ -20,6 +20,17 @@ test("sample at 2/8/2 FPS around the recording trigger", () => {
   );
 });
 
+test("a minute of drone loiter video uses 120 half-second samples", async () => {
+  const clip = execFileSync("ffmpeg", [
+    "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=8",
+    "-t", "60", "-movflags", "frag_keyframe+empty_moov",
+    "-c:v", "libx264", "-bf", "0", "-f", "mp4", "pipe:1",
+  ]);
+  const { images, offsets } = await load("reports").frames(new Response(clip), 0, true);
+  assert.equal(images.length, 120);
+  assert.deepEqual(offsets, Array.from({length:120}, (_,i) => i / 2));
+});
+
 test("FFmpeg extracts all 101 samples when the final frame starts another interval", async () => {
   const clip = execFileSync("ffmpeg", [
     "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=64x48:rate=8",
@@ -196,6 +207,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     404,
   );
   const ready = (name) => load("recordings").transition(1, name, "Ready");
+  await pg.exec(`INSERT INTO assets(incident_id,asset_id,state,storage_ref,fpv)
+    VALUES(1,'fpv-test','Processing','private',true)`);
   await ready("day");
   const context =
     "West gate\n" + "Closed after 20:00. ".repeat(500) + "Use east gate.";
@@ -301,6 +314,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
           type_code: "fixed_visible",
         });
   t.mock.method(global, "fetch", async (url, { body }) => {
+    assert.doesNotMatch(body, /fpv-test/);
     calls++;
     assert.equal(JSON.parse(body).model, "gpt-5.4");
     const incident = JSON.parse(JSON.parse(body).input[0].content[0].text);
@@ -383,6 +397,7 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
   await pg.exec(
     "UPDATE incident_reports SET retry_at=now() WHERE incident_id=1",
   );
+  await ready("fpv-test");
   await run();
   await run();
   assert.equal(calls, 2);
@@ -451,7 +466,8 @@ insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'da
     [2, 1],
   );
   assert.equal(updated.priority, "High");
-  assert.equal(updated.media.length, 3);
+  assert.equal(updated.media.length, 4);
+  assert.equal(updated.media.find(m => m.fpv).state, "Ready");
   assert(!JSON.stringify(updated).includes("private"));
   const pages = async (version) =>
     execFileSync("pdftotext", ["-", "-"], {
@@ -595,9 +611,10 @@ test("merged recordings retain per-event authorization, identity and source titl
   await updateCapture("station", recording);
   assert.equal((await missionOverview()).mission.recording_ended_at.getTime(), recording.start_ms+60000);
   const capture = randomUUID();
+  let captureType = "drone_loiter";
   t.mock.method(global,"fetch",async (path,init)=>{
     if (path.endsWith("/captures")) {
-      assert.equal(JSON.parse(init.body).type,"drone_loiter");
+      assert.equal(JSON.parse(init.body).type,captureType);
       return Response.json({id:capture});
     }
     if (path.endsWith("/"+capture)) return Response.json({files:[]});
@@ -636,6 +653,7 @@ test("merged recordings retain per-event authorization, identity and source titl
   const result = await post();
   assert.equal(result.statusCode,200,result.body);
   assert.equal((await post()).json().state,"Processing");
+  assert.equal((await pg.query("SELECT * FROM incident_reports WHERE incident_id=1 AND version=3")).rows.length, 1);
   await load("recordings").transition(1,"loiter-"+flight.mission_id,"Ready");
   assert.equal((await post()).json().state,"Ready");
   assert.equal((await load("missions").missionOverview()).mission.state, "flying");
@@ -661,6 +679,14 @@ test("merged recordings retain per-event authorization, identity and source titl
   assert.deepEqual((await pg.query("SELECT version FROM incident_reports WHERE incident_id=1 AND version>=3")).rows,[{version:3}]);
   assert.equal((await app.inject("/api/incidents/1")).json().media[2].state,"Ready");
 
+  captureType = "drone_fpv";
+  const recordings = load("recordings");
+  await recordings.saveFpv(1, flight.mission_id, __filename, completed.airborne_at, completed.landed_at, false);
+  await recordings.transition(1, "fpv-"+flight.mission_id, "Ready");
+  const fpv = (await app.inject("/api/incidents/1")).json().media.find(m => m.fpv);
+  assert.equal(fpv.title, "Drone FPV camera");
+  assert.equal(fpv.state, "Ready");
+  assert.equal(fpv.name, "fpv-"+flight.mission_id);
   await pg.exec("UPDATE incidents SET status='Closed' WHERE id=1");
   assert.equal(await add(randomUUID(), one), 3);
 });
@@ -684,4 +710,43 @@ test("legacy priority migration preserves staff choices and unknown assignments"
   await pg.exec(migration);
   const result = await pg.query("SELECT priority_manual FROM incidents ORDER BY id");
   assert.deepEqual(result.rows.map(row => row.priority_manual), [false, true, true, false]);
+});
+
+test("FPV recording requests the feed once on takeoff and saves on landing", {timeout:10000}, async t => {
+  const app = require("fastify")();
+  const flight = {incident_id: 7, mission_id: crypto.randomUUID(), airborne_at:new Date()};
+  let airborne = false;
+  t.mock.method(load("store").db, "query", async () => ({rows: airborne ? [flight] : []}));
+  const started = Promise.withResolvers();
+  const saved = Promise.withResolvers();
+  const rates = [];
+  const processMock = t.mock.method(require("node:child_process"), "spawn", (command, args, options) => {
+    assert.equal(command, "ffmpeg");
+    assert.ok(args.some(a => a.endsWith("@mediamtx:8554/fpv")));
+    const child = new (require("node:events").EventEmitter)();
+    child.kill = signal => {
+      assert.equal(signal, "SIGINT");
+      fs.writeFileSync(options.cwd + "/" + args.at(-1), Buffer.alloc(2048));
+      child.emit("close");
+    };
+    started.resolve();
+    return child;
+  });
+  t.mock.method(load("recordings"), "saveFpv", async (...args) => saved.resolve(args));
+  const reconcile = load("fpv").fpvRecorder(app, active => rates.push(active));
+  await app.ready();
+  assert.deepEqual(rates, []);
+  airborne = true;
+  await reconcile();
+  await started.promise;
+  await reconcile();
+  assert.equal(processMock.mock.callCount(), 1);
+  assert.deepEqual(rates, [true]);
+  airborne = false;
+  await reconcile();
+  const [incident, mission] = await saved.promise;
+  assert.equal(incident, 7);
+  assert.equal(mission, flight.mission_id);
+  assert.deepEqual(rates, [true,false]);
+  await app.close();
 });

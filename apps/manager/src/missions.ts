@@ -40,7 +40,7 @@ export async function updateFlight(
   station: string,
   status: z.infer<typeof flightStatus>,
 ) {
-  await db.query(
+  const result = await db.query(
     `UPDATE missions SET state=$3, readback=COALESCE($4,readback),
        assignment_sent_at=COALESCE(assignment_sent_at,$7::timestamptz),
        preparing_at=COALESCE(preparing_at,CASE WHEN $3='preparing' THEN now() END),
@@ -51,12 +51,14 @@ export async function updateFlight(
      WHERE mission_id=$1 AND station=$2
      AND (CASE WHEN verify_only THEN $3 IN ('preparing','failed') OR ($3='verified' AND $4='both')
                ELSE $3<>'verified' END)
-     AND (state IN ('requested','preparing') OR (state='unconfirmed' AND $3 IN ('flying','failed','landed')) OR (state='flying' AND $3='landed'))
-     AND (state<>$3 OR (assignment_sent_at IS NULL AND $7::timestamptz IS NOT NULL) OR ($4 IS NOT NULL AND readback IS DISTINCT FROM $4))
+     AND (state IN ('requested','preparing') OR (state='unconfirmed' AND $3 IN ('flying','failed','landed'))
+          OR (state='flying' AND $3 IN ('flying','landed')))
+     AND (state<>$3 OR (airborne_at IS NULL AND $5::timestamptz IS NOT NULL AND $3='flying') OR (assignment_sent_at IS NULL AND $7::timestamptz IS NOT NULL) OR ($4 IS NOT NULL AND readback IS DISTINCT FROM $4))
      AND (readback IS DISTINCT FROM 'both' OR $4 IS DISTINCT FROM 'px4')`,
     [status.mission_id, station, status.state, status.readback ?? null,
       status.airborne_at ?? null, status.landed_at ?? null, status.assignment_sent_at ?? null],
   );
+  return Boolean(result.rowCount);
 }
 
 // A lost verification response can never represent a launch. Release its

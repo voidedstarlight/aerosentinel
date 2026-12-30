@@ -8,6 +8,7 @@ import { authenticateStation } from "./ground";
 import { db, identifier, deviceId, commandSchema, streamFps } from "./store";
 
 export const groundPath = identifier.parse(process.env.GROUND_STREAM_ID ?? "fpv");
+export const recorderKey = randomBytes(32).toString("hex");
 const loiterPath = groundPath === "loiter" ? "loiter-camera" : "loiter";
 const secret = () => randomBytes(32).toString("hex");
 const now = () => Math.floor(Date.now() / 1000);
@@ -194,10 +195,15 @@ export function mediaAccess(app: FastifyInstance, broker: MqttClient, connected:
   app.post("/internal/media-auth", async (req, res) => {
     const parsed = z.object({
       user: z.string(), password: z.string(), path: identifier,
-      action: z.enum(["publish", "read"]), protocol: z.literal("webrtc"),
+      action: z.enum(["publish", "read"]), protocol: z.enum(["webrtc", "rtsp"]),
     }).safeParse(req.body);
     if (!parsed.success) return res.code(401).send();
     const { user, password, action, path } = parsed.data;
+    if (parsed.data.protocol === "rtsp") {
+      if (action === "read" && path === groundPath && user === "recorder" && password === recorderKey)
+        return res.code(204).send();
+      return res.code(401).send();
+    }
     const lease = leases.get(path);
     if (action === "read") {
       const grant = grants.get(password);

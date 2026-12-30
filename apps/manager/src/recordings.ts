@@ -1,6 +1,8 @@
 import { startReports } from "./reports";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
+import { createReadStream, readFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { Readable } from "node:stream";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -38,7 +40,8 @@ async function archive(path: string, init: RequestInit = {}) {
 }
 
 // Recover the original tus resource after an interrupted request or a lost response.
-async function upload(id: string, bytes: Buffer, checksum: string) {
+async function upload(id: string, bytes: Buffer | string, checksum: string) {
+  const length = typeof bytes === "string" ? (await stat(bytes)).size : bytes.length;
   const capture = await (await archive("captures/" + id)).json();
   const original = capture.files.find(
     (f: any) => f.role === "original" && f.state !== "mismatch",
@@ -63,7 +66,7 @@ async function upload(id: string, bytes: Buffer, checksum: string) {
       method: "POST",
       headers: {
         ...headers,
-        "Upload-Length": String(bytes.length),
+        "Upload-Length": String(length),
         "Upload-Metadata": metadata,
       },
     });
@@ -71,7 +74,11 @@ async function upload(id: string, bytes: Buffer, checksum: string) {
       "uploads/" +
       z.uuid().parse(created.headers.get("location")?.split("/").pop());
   }
-  if (offset < bytes.length)
+  if (offset >= length) return;
+  const chunks = typeof bytes === "string"
+    ? createReadStream(bytes, {start: offset, highWaterMark: 8 * 1024 ** 2})
+    : [bytes.subarray(offset)];
+  for await (const chunk of chunks) {
     await archive(resource, {
       method: "PATCH",
       headers: {
@@ -79,8 +86,10 @@ async function upload(id: string, bytes: Buffer, checksum: string) {
         "Content-Type": "application/offset+octet-stream",
         "Upload-Offset": String(offset),
       },
-      body: new Uint8Array(bytes.subarray(offset)),
+      body: new Uint8Array(chunk),
     });
+    offset += chunk.length;
+  }
 }
 
 export async function transition(
@@ -98,8 +107,8 @@ export async function transition(
       checksum=coalesce($5,checksum),coverage=coalesce($6,coverage),
       title=coalesce($7,title),started_at=coalesce($8,started_at),ended_at=coalesce($9,ended_at)
     WHERE incident_id=$1 AND asset_id=$2 AND state<>$3 AND state IN ('Pending','Processing')
-    RETURNING incident_id,asset_id,version), queued AS (
-    INSERT INTO incident_reports(incident_id,version) SELECT incident_id,version FROM changed WHERE $3='Ready'
+    RETURNING incident_id,asset_id,version,fpv), queued AS (
+    INSERT INTO incident_reports(incident_id,version) SELECT incident_id,version FROM changed WHERE NOT fpv AND $3='Ready'
     ON CONFLICT DO NOTHING)
     INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
     SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3,version FROM changed
@@ -146,7 +155,7 @@ export function recordingRoutes(app: FastifyInstance) {
             await db.query(
               `SELECT 1 FROM observations i JOIN nodes n USING(device_id)
         JOIN assets a ON a.incident_id=i.incident_id AND a.version=i.version WHERE n.enabled AND i.device_id=$1 AND i.event_id=$2
-        AND a.source_name=$3 AND i.observation->>'upload_hash'=$4`,
+        AND NOT a.fpv AND a.source_name=$3 AND i.observation->>'upload_hash'=$4`,
               [q.device, q.event, q.source, hash(key)],
             )
           ).rowCount
@@ -161,7 +170,7 @@ export function recordingRoutes(app: FastifyInstance) {
       } = await db.query(
         `SELECT i.incident_id id,a.asset_id,i.observation->>'observed_at' triggered,state
       FROM observations i JOIN assets a ON a.incident_id=i.incident_id AND a.version=i.version
-      WHERE i.device_id=$1 AND event_id=$2 AND source_name=$3`,
+      WHERE i.device_id=$1 AND event_id=$2 AND NOT a.fpv AND source_name=$3`,
         [q.device, q.event, q.source],
       );
       if (!item) return res.code(404).send();
@@ -251,7 +260,7 @@ export function recordingRoutes(app: FastifyInstance) {
         rows: [item],
       } = await db.query(
         `SELECT m.incident_id,a.state,a.checksum FROM missions m LEFT JOIN assets a
-       ON a.incident_id=m.incident_id AND a.version=m.evidence_version
+       ON a.incident_id=m.incident_id AND a.version=m.evidence_version AND NOT a.fpv
        WHERE m.mission_id=$1 AND m.state IN ('flying','landed','preparing','unconfirmed','requested')`,
         [mission],
       );
@@ -295,6 +304,9 @@ export function recordingRoutes(app: FastifyInstance) {
         UPDATE missions m SET evidence_version=b.version,
           recording_started_at=$3,recording_ended_at=$4 FROM bumped b
         WHERE m.mission_id=$1 RETURNING m.incident_id,m.evidence_version
+      ), queued AS (
+        INSERT INTO incident_reports(incident_id,version)
+        SELECT incident_id,evidence_version FROM assigned ON CONFLICT DO NOTHING
       )
       INSERT INTO assets(incident_id,version,asset_id,source_name,title,started_at,ended_at,state,storage_ref,checksum,coverage)
       SELECT incident_id,evidence_version,$2,'loiter','Drone loiter camera',$3,$4,'Processing',$5,$6,'complete'
@@ -353,7 +365,9 @@ export function recordingRoutes(app: FastifyInstance) {
             .find(
               (f: any) => f.role === "original" && f.sha256 === a.checksum,
             )?.state;
-          if (state === "mismatch") {
+          if (state === "mismatch" && a.fpv) {
+            await transition(a.incident_id, a.asset_id, "Failed");
+          } else if (state === "mismatch") {
             // The sensor keeps its copy until verification succeeds.
             await db.query(
               "UPDATE assets SET state='Pending' WHERE incident_id=$1 AND asset_id=$2 AND state='Processing'",
@@ -407,4 +421,38 @@ export function recordingRoutes(app: FastifyInstance) {
       .code(response.status)
       .send(Readable.fromWeb(response.body! as any));
   });
+}
+
+export async function saveFpv(incident: number, mission: string, path: string, start: Date, end: Date, partial: boolean) {
+  const digest = createHash("sha256");
+  for await (const chunk of createReadStream(path)) digest.update(chunk);
+  const checksum = digest.digest("hex");
+  const coverage = partial ? "partial" : "complete";
+  // Reuse the request ID and tus offset if the archive briefly disconnects.
+  const body = JSON.stringify({
+    requestId: randomUUID(), incidentId: incident, triggeredAt: start,
+    sourceId: "drone_fpv", deviceId: "drone", channel: "fpv", type: "drone_fpv",
+    startedAt: start, endedAt: end, coverage,
+  });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await archive("captures", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+      const { id } = await response.json();
+      await upload(id, path, checksum);
+      await db.query(
+        `INSERT INTO assets(incident_id,version,asset_id,source_name,title,started_at,ended_at,state,storage_ref,checksum,coverage,fpv)
+         SELECT incident_id,observation_version,$2,'fpv','Drone FPV camera',$3,$4,'Processing',$5,$6,$7,true
+         FROM missions WHERE mission_id=$1 ON CONFLICT DO NOTHING`,
+        [mission, "fpv-" + mission, start, end, id, checksum, coverage],
+      );
+      return;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+      await delay(1000 * 2 ** attempt);
+    }
+  }
 }

@@ -1,4 +1,5 @@
-rtsp: false
+rtsp: true
+rtspTransports: [tcp]
 rtmp: false
 hls: false
 srt: false

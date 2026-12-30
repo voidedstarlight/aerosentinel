@@ -1,3 +1,4 @@
+import { fpvRecorder } from "./fpv";
 import { missionOverview, flightStatus, updateFlight, captureStatus, updateCapture } from "./missions";
 import { DroneMetrics, companionMetrics, hostMetrics } from "./droneMetrics";
 import { recordingRoutes } from "./recordings";
@@ -358,9 +359,14 @@ async function start() {
   const droneMetrics = new DroneMetrics();
   let feed: Feed | undefined;
   const requests = new Map<string, { fps: number; expires: number }>();
+  let recordingFpv = false;
+  const reconcileFpv = fpvRecorder(app, recording => {
+    recordingFpv = recording;
+    updateRate();
+  });
   let currentRate = 0;
   function updateRate() {
-    let rate = 0;
+    let rate = recordingFpv ? 8 : 0;
     for (const [viewer, request] of requests) {
       if (request.expires <= Date.now()) requests.delete(viewer);
       else rate = Math.max(rate, request.fps);
@@ -611,7 +617,10 @@ async function start() {
         entry.missions = report.data.missions;
         entry.verifyMission = report.data.verifyMission;
         if (report.data.capture) updateCapture(station, report.data.capture).catch(e => app.log.error(e));
-        if (report.data.flight) updateFlight(station,report.data.flight).catch(e=>app.log.error(e));
+        if (report.data.flight)
+          updateFlight(station, report.data.flight)
+            .then(changed => { if (changed) reconcileFpv(); })
+            .catch(e => app.log.error(e));
         droneMetrics.record(report.data.groundMetrics, report.data.companionMetrics, received);
         if (entry.status === report.data.status) return;
         entry.status = report.data.status;

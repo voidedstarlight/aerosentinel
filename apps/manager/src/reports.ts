@@ -70,7 +70,7 @@ function campusClock() {
 }
 
 // Keep the first available frame per trigger-aligned interval. Never fill gaps.
-export function sampleFrames(timestamps: number[], triggerSeconds: number) {
+export function sampleFrames(timestamps: number[], triggerSeconds: number, loiter = false) {
   if (!Number.isFinite(triggerSeconds)) throw Error("Invalid recording trigger");
   const indices: number[] = [];
   const offsets: number[] = [];
@@ -78,7 +78,7 @@ export function sampleFrames(timestamps: number[], triggerSeconds: number) {
   for (const [index, seconds] of timestamps.entries()) {
     if (!Number.isFinite(seconds)) throw Error("Invalid frame timestamp");
     const relative = Math.round((seconds - triggerSeconds) * 1_000_000);
-    const interval = relative >= 0 && relative < 5_000_000 ? 125_000 : 500_000;
+    const interval = !loiter && relative >= 0 && relative < 5_000_000 ? 125_000 : 500_000;
     const start = Math.floor(relative / interval) * interval;
     if (start === previous) continue;
     previous = start;
@@ -100,7 +100,7 @@ function frameSelection(indices: number[]): string {
   return sum(0, indices.length);
 }
 
-export async function frames(response: Response, triggerSeconds: number) {
+export async function frames(response: Response, triggerSeconds: number, loiter = false) {
   const dir = await mkdtemp(join(tmpdir(), "incident-"));
   try {
     const path = join(dir, "clip.mp4");
@@ -128,7 +128,7 @@ export async function frames(response: Response, triggerSeconds: number) {
       (frame: { best_effort_timestamp_time: string }) =>
         Number(frame.best_effort_timestamp_time),
     );
-    const { indices, offsets } = sampleFrames(timestamps, triggerSeconds);
+    const { indices, offsets } = sampleFrames(timestamps, triggerSeconds, loiter);
     const select = frameSelection(indices);
     await promisify(execFile)(
       "ffmpeg",
@@ -290,7 +290,7 @@ export async function processReport(archive: Archive, key: string) {
       WHERE retry_at<=now() AND i.observation->>'mock' IS DISTINCT FROM 'true'
         AND NOT EXISTS (SELECT FROM incident_reports earlier WHERE earlier.incident_id=r.incident_id
           AND earlier.version<r.version AND earlier.retry_at IS NOT NULL)
-        AND NOT EXISTS (SELECT FROM assets WHERE incident_id=r.incident_id AND version<=r.version
+        AND NOT EXISTS (SELECT FROM assets WHERE NOT fpv AND incident_id=r.incident_id AND version<=r.version
           AND state IN ('Pending','Processing'))
       ORDER BY retry_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED
     ) RETURNING incident_id,attempts,version`);
@@ -310,16 +310,17 @@ export async function processReport(archive: Archive, key: string) {
       `
       SELECT i.id,i.device_id,i.status,i.priority,i.observation-'upload_hash' observation,
         ARRAY(SELECT (o.observation-'upload_hash') || jsonb_build_object('evidence_id','observation-'||o.version,
-          'asset_ids',ARRAY(SELECT asset_id FROM assets a WHERE a.incident_id=i.id AND a.version=o.version))
+          'asset_ids',ARRAY(SELECT asset_id FROM assets a WHERE NOT a.fpv AND a.incident_id=i.id AND a.version=o.version))
           FROM observations o WHERE o.incident_id=i.id AND o.version BETWEEN 2 AND $2 ORDER BY o.version) merged,
         n.latitude,n.longitude, (SELECT context FROM campus_settings) AS campus_context,
-        ARRAY(SELECT json_build_array('event-'||id,type,occurred_at,metadata) FROM incident_events WHERE incident_id=i.id AND version<=$2 ORDER BY occurred_at) events,
+        ARRAY(SELECT json_build_array('event-'||id,type,occurred_at,metadata) FROM incident_events e WHERE incident_id=i.id AND version<=$2
+          AND NOT EXISTS (SELECT FROM assets a WHERE a.incident_id=i.id AND a.fpv AND a.asset_id=e.source) ORDER BY occurred_at) events,
         ARRAY(SELECT json_build_array('comment-'||id,created_at,content) FROM incident_comments WHERE incident_id=i.id ORDER BY created_at) comments
       FROM incidents i LEFT JOIN nodes n USING(device_id) WHERE i.id=$1`,
       [job.incident_id, job.version],
     );
     const { rows } = await db.query(
-      "SELECT asset_id,storage_ref,coverage FROM assets WHERE incident_id=$1 AND version<=$2 AND state='Ready' ORDER BY version,asset_id",
+      "SELECT asset_id,storage_ref,coverage FROM assets WHERE NOT fpv AND incident_id=$1 AND version<=$2 AND state='Ready' ORDER BY version,asset_id",
       [incident.id, job.version],
     );
     const { timeZone, local } = campusClock();
@@ -377,7 +378,7 @@ export async function processReport(archive: Archive, key: string) {
       stage = "frames";
       const triggerSeconds =
         (Date.parse(capture.triggered_at) - Date.parse(capture.started_at)) / 1000;
-      const { images, offsets } = await frames(playback, triggerSeconds);
+      const { images, offsets } = await frames(playback, triggerSeconds, capture.type_code === "drone_loiter");
       clips.set(asset.asset_id, offsets[offsets.length - 1]);
       const label = `asset_id=${asset.asset_id} · ${asset.asset_id}.mp4 (${capture.type_code}, ${asset.coverage}) from ${local(capture.started_at)} to ${local(capture.ended_at)}, ${offsets.length} sampled frames, trigger at ${triggerSeconds}s`;
       media.push(label);
