@@ -116,13 +116,34 @@ export function GroundStations({
     return () => clearTimeout(timer);
   }, [token]);
 
-  function open(station = "", recorder = false) {
+  async function generate(station: string, recorder: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const result = recorder
+        ? await api("companion/register", {})
+        : await api("ground-stations", { station_id: station });
+      setFinished(true);
+      setToken({ ...result, id: station, companion: recorder });
+      refresh((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function open(target?: Station | "companion") {
+    const recorder = target === "companion";
+    // The manager requires an internal ID even for a nameless station.
+    const station = recorder ? "" : target?.station_id ?? "ground";
     setCompanion(recorder);
     setFinished(false);
     setId(station);
     setCopied(false);
     setError("");
     dialog.current?.showModal();
+    if (!target) void generate(station, false);
   }
 
   const installer = companion ? "install-companion.sh" : "install-ground.sh";
@@ -146,7 +167,6 @@ export function GroundStations({
           <fieldset disabled={locked || busy || loadFailed}>
             {status?.stations.map((s) => (
               <div className="action" key={s.station_id}>
-                <strong>{s.station_id}</strong>
                 {s.enrolled ? (
                   <Connectivity online={s.online} />
                 ) : pending(s) ? (
@@ -154,7 +174,7 @@ export function GroundStations({
                 ) : (
                   "Not registered"
                 )}
-                <button disabled={busy} onClick={() => open(s.station_id)}>
+                <button disabled={busy} onClick={() => open(s)}>
                   {pending(s) ? "Replace token" : "Regenerate token"}
                 </button>
                 {user.role === "administrator" &&
@@ -165,9 +185,7 @@ export function GroundStations({
                       onClick={async () => {
                         if (
                           !confirm(
-                            "Revoke access and any unused token for " +
-                              s.station_id +
-                              "?",
+                            "Revoke ground station access and any unused token?",
                           )
                         )
                           return;
@@ -191,11 +209,12 @@ export function GroundStations({
                   )}
               </div>
             ))}
-            <button disabled={busy} onClick={() => open()}>
-              {status?.registration.ground
-                ? "Register another station"
-                : "Register ground station"}
-            </button>
+            {status && !status.registration.ground && !status.connected &&
+              status.stations.length === 0 && (
+                <button onClick={() => open()}>
+                  Register ground station
+                </button>
+              )}
           </fieldset>
         </>
       )}
@@ -216,14 +235,14 @@ export function GroundStations({
                 createPortal(
                   <button
                     disabled={busy || locked || loadFailed}
-                    onClick={() => open("", true)}
+                    onClick={() => open("companion")}
                   >
                     Register companion
                   </button>,
                   registerSlot,
                 )
               ) : (
-                <button disabled={busy} onClick={() => open("", true)}>
+                <button disabled={busy} onClick={() => open("companion")}>
                   {status?.recorder?.enrolled
                     ? "Regenerate token"
                     : "Register companion"}
@@ -294,7 +313,7 @@ export function GroundStations({
                     {installer}
                   </a>{" "}
                   and run <code>bash {installer}</code> on{" "}
-                  <strong>{companion ? "the Raspberry Pi" : token.id}</strong>.
+                  <strong>{companion ? "the Raspberry Pi" : "the ground station"}</strong>.
                   For an existing installation, run <code>./install.sh</code>{" "}
                   instead. Enter <code>{location.hostname}</code> as the manager
                   address, then paste the entire token.
@@ -329,25 +348,9 @@ export function GroundStations({
             ) : (
               <form
                 id="ground-registration"
-                onSubmit={async (e) => {
+                onSubmit={(e) => {
                   e.preventDefault();
-                  setBusy(true);
-                  setError("");
-                  try {
-                    const result = companion
-                      ? await api("companion/register", {})
-                      : await api("ground-stations", {
-                          station_id: id,
-                        });
-                    setCopied(false);
-                    setFinished(true);
-                    setToken({ ...result, id, companion });
-                    refresh((n) => n + 1);
-                  } catch (e) {
-                    setError((e as Error).message);
-                  } finally {
-                    setBusy(false);
-                  }
+                  void generate(id, companion);
                 }}
               >
                 {companion ? (
@@ -356,38 +359,14 @@ export function GroundStations({
                     recorder replaces the previous companion’s upload
                     credentials.
                   </p>
-                ) : (
-                  <>
-                    <label>
-                      Station ID
-                      <input
-                        required
-                        maxLength={64}
-                        pattern="[A-Za-z0-9_\-]{1,64}"
-                        value={id}
-                        disabled={busy}
-                        onChange={(e) => setId(e.target.value)}
-                      />
-                    </label>
-                    <p>
-                      Use letters, numbers, underscores or hyphens. Tokens work
-                      once and expire after 15 minutes.
-                    </p>
-                    <p>
-                      Only one ground station can connect at a time. Disconnect
-                      the current station before starting another.
-                    </p>
-                    {existing && pending(existing) && (
-                      <p>This replaces the unused token for {id}.</p>
-                    )}
-                    {existing?.enrolled && (
-                      <p>
-                        Using this token will replace the station’s current
-                        credentials.
-                      </p>
-                    )}
-                  </>
-                )}
+                ) : existing && pending(existing) ? (
+                  <p>This replaces the unused ground station token.</p>
+                ) : existing?.enrolled ? (
+                  <p>
+                    Using this token will replace the station’s current
+                    credentials.
+                  </p>
+                ) : null}
               </form>
             )}
             {error && <p role="alert">{error}</p>}

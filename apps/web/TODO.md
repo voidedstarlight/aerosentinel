@@ -1,59 +1,42 @@
 # Website implementation plan
 
-Work in order within each priority. Start by removing fabricated operational data.
-When a data source is missing, show an explicit unavailable state and disable
-actions that cannot persist. Enforce permissions in the manager on every new
-action and download. Test denied requests as well as successful ones.
+## P0 — Keep operational information accurate
 
-## P0 — Make real records safe to open
+- [ ] **Mission plan.** Replace the fixed 15 m takeoff and 65 s hover text in
+  `DronePage.tsx` with values from the assigned plan or shared mission settings.
+  Verify that the displayed steps match the assignment when settings change.
+- [ ] **Data freshness.** Track the last successful refresh in `useRecords`.
+  Show loading, failure and stale data on the campus map, sensor inventory and
+  sensor details. Distinguish an empty map or missing sensor from a failed
+  refresh. Test initial failure, loss of connectivity and recovery without reload.
+- [ ] **Aircraft status.** Surface station and companion warnings alongside
+  connectivity. Keep QGroundControl guidance separate from any indication that
+  manual override is available. Require verified controller state and operator
+  permission before showing availability.
+- [ ] **Recording failures.** In `panels.tsx`, handle a recording marked ready
+  that fails to load or download. Distinguish expired access, missing media and
+  stalled processing from partial coverage. Test session expiry during playback.
 
-- [ ] **Incident lists.** Show persisted priorities and link existing sensors.
-  Keep deleted sensors as plain text.
-- [ ] **Sensor details.** Remove the sample sensor fallback and its local
-  controls and incident rows. Use the manager inventory exclusively.
-  Distinguish a missing device from a failed inventory refresh.
-- [ ] **Remaining previews.** Remove fabricated
-  station tokens, flight data, drone pins and override prompts from operational
-  views until each replacement below is available.
+## P1 — Complete operational workflows
 
-Verify with a real ID that overlaps a fixture, an older incident, an unknown ID
-and a deleted sensor. Reload after edits and confirm a second session sees them.
+- [ ] **Sensor credentials.** Add maintenance controls in `inventory.tsx` for
+  the manager's existing `POST /api/nodes/:device/disable` and `/rotate` actions.
+  Confirm revocation, retain the sensor and its history, and show a replacement
+  token only when rotating. Verify old credentials fail, re-enrollment succeeds
+  and reviewers cannot perform either action.
+- [ ] **Sensor lifecycle.** Persist archive and restore separately from credential
+  revocation and deletion. Show archive status in inventory and details. Verify
+  that history survives restoration and changes appear in a second session.
+- [ ] **Incident lists.** Link the sensor ID in All incidents to the matching
+  sensor detail page. Leave deleted sensors as plain text. Add the existing
+  severity indicator to the incident list on each sensor page.
+- [ ] **Active mission.** Show elapsed flight time from `airborne_at`, including
+  after reload. Stop at `landed_at` and omit the timer for readback-only checks.
 
-## P1 — Replace the remaining simulations
+## P2 — Configuration, testing and design
 
-- [ ] **Ground station.** Use authorized station state and the manager's
-  provisioning and revocation routes. Show the issued token once. Distinguish
-  revoked access from deletion and verify state after reload.
-- [ ] **Aircraft and missions.** Expose station and companion connectivity,
-  network, versions, warnings and GPS.
-  Show actual takeoff time and elapsed time. Use fresh GPS for map pins.
-- [ ] **Flight history.** Persist takeoff, landing and incident references.
-  Derive durations and serve recent and full history from the same records.
-- [ ] **Live video.** Add frame freshness detection to `SensorCameras.tsx`
-  and reuse it for authorized FPV and loiter feeds. Test frozen frames with
-  a valid lease and a healthy operator link. Show override availability only
-  with verified controller state and operator permission. Show recording
-  notices from actual recorder state.
-- [ ] **Incident recordings.** Add drone FPV playback and
-  authorized recording exports. Use media duration and seeking.
-  Distinguish missing, stale and incomplete recordings. Test expired access.
-- [ ] **Reports.** Store versioned reports linked to incidents. Expand and
-  download the same authorized revision. Show when no report exists.
-- [ ] Remove unused fixtures and preview assets after migrating consumers.
-  Verify production routes no longer import `src/mock.ts`.
-
-## P2 — Finish sensor management and operational feedback
-
-- [ ] Persist archive and restore actions. Show archived state in inventory
-  and details and verify that it survives reload.
-- [ ] Add explicit credential revocation for enrolled sensors without deleting
-  their records. Verify the old credential stops working and re-enrollment works.
-- [ ] Configure campus bounds and default viewport in `CampusMap.tsx` for
-  deployments with no mapped sensors. Preserve automatic fitting for real pins.
-- [ ] Extend existing socket reconnect, polling and list feedback to uncovered
-  views, especially the map and sensor details. Show loading, last successful
-  refresh, stale data and failures. Test disconnect and recovery without reload.
-
-## Design follow-up
-
+- [ ] Configure campus bounds and the fallback viewport in `CampusMap.tsx`.
+  Preserve automatic fitting when sensor or aircraft coordinates are available.
+- [ ] Test the JPEG and WebRTC preview watchdogs with a valid lease and a
+  stalled feed. Verify the last frame clears and playback resumes after recovery.
 - [ ] Review sign-in and account forms when dedicated design frames are available.

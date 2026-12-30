@@ -293,7 +293,3 @@
 .drone-page .station-actions .action {
   font-size: 1em;
 }
-.drone-page .station-actions fieldset:not(.action) > button:not(:only-child) {
-  font-size: 0.72em;
-  background: var(--light);
-}
