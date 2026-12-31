@@ -159,7 +159,21 @@ BEGIN
   END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION accept_observation(payload jsonb)
+-- Older managers queued every revision even without a key. Only untouched
+-- queues are ambiguous. Preserve any incident with work already started.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='incidents'::regclass AND attname='manual_report') THEN
+    ALTER TABLE incidents ADD COLUMN manual_report boolean NOT NULL DEFAULT false;
+    UPDATE incidents i SET manual_report=true WHERE NOT EXISTS (
+      SELECT FROM incident_reports r WHERE r.incident_id=i.id
+        AND (r.attempts>0 OR r.pdf IS NOT NULL OR r.retry_at IS NULL)
+    );
+    DELETE FROM incident_reports r USING incidents i WHERE i.id=r.incident_id AND i.manual_report;
+  END IF;
+END $$;
+
+DROP FUNCTION IF EXISTS accept_observation(jsonb);
+CREATE OR REPLACE FUNCTION accept_observation(payload jsonb, reports_enabled boolean DEFAULT true)
 RETURNS TABLE(id integer, created boolean, merged boolean) LANGUAGE plpgsql AS $$
 DECLARE
   device text := payload->>'device_id';
@@ -188,8 +202,8 @@ BEGIN
     UPDATE incidents i SET latest_at=greatest(latest_at,observed),version=version+1
       WHERE i.id=target RETURNING version INTO revision;
   ELSE
-    INSERT INTO incidents(device_id,event_id,observation,latest_at)
-      VALUES(device,event_key,payload,observed) RETURNING incidents.id,version INTO target,revision;
+    INSERT INTO incidents(device_id,event_id,observation,latest_at,manual_report)
+      VALUES(device,event_key,payload,observed,NOT reports_enabled) RETURNING incidents.id,version INTO target,revision;
   END IF;
   INSERT INTO observations VALUES(target,revision,device,event_key,payload);
   INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
@@ -200,7 +214,7 @@ BEGIN
       (SELECT src->>'recording_title' FROM nodes n, jsonb_array_elements(n.system_info->'sources') src
        WHERE n.device_id=device AND src->>'name'=name LIMIT 1)
     FROM jsonb_array_elements_text(payload->'asset_ids') name ON CONFLICT DO NOTHING;
-  IF payload->>'mock'='false' THEN
+  IF payload->>'mock'='false' AND reports_enabled AND EXISTS (SELECT FROM incidents i WHERE i.id=target AND NOT i.manual_report) THEN
     INSERT INTO incident_reports(incident_id,version) VALUES(target,revision);
   END IF;
   RETURN QUERY SELECT target,true,revision>1;

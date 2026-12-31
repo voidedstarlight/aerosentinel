@@ -129,6 +129,7 @@ test("confirmed mission persists and all verified clips produce one incident PDF
     return { ...result, rowCount: result.affectedRows || result.rows.length };
   });
   await pg.exec(`insert into incidents(event_id,observation) values('test','{"mock":false,"source_id":"cam","zone_id":"west","type":"motion","observed_at":"2026-01-01T00:00:00Z","rule_revision":"r1","data":{"confidence":0.97},"upload_hash":"private"}');
+insert into incident_reports(incident_id) values(1);
 insert into assets(incident_id,asset_id,state,coverage,storage_ref) values(1,'day','Processing','complete','a'),(1,'night','Processing','partial','b');`);
   const app = require("fastify")();
   app.addHook("onRequest", async (req) => {
@@ -756,4 +757,61 @@ test("FPV recording requests the feed once on takeoff and saves on landing", {ti
   assert.equal(mission, flight.mission_id);
   assert.deepEqual(rates, [true,false]);
   await app.close();
+});
+
+test("enabling reports leaves merged incidents idle until one cumulative request", async (t) => {
+  const pg = new PGlite();
+  const app = require("fastify")();
+  const before = process.env;
+  process.env = { ...before };
+  delete process.env.OPENAI_KEY;
+  t.after(async () => {
+    process.env = before;
+    await app.close();
+    await pg.close();
+  });
+  const migration = fs.readFileSync("migrations/001-initial.sql", "utf8");
+  await pg.exec(migration);
+  t.mock.method(load("store").db, "query", (...args) => pg.query(...args));
+  load("incidents").incidentRoutes(app);
+  await pg.exec("INSERT INTO nodes(device_id,zone_id,ip) VALUES('cam','gate','127.0.0.1')");
+  const add = (enabled) => pg.query("SELECT * FROM accept_observation($1,$2)", [{
+    device_id: "cam", zone_id: "gate", event_id: crypto.randomUUID(),
+    observed_at: "2026-02-01T12:00:00Z", mock: false, asset_ids: ["day"],
+  }, enabled]);
+  await add(false);
+  await add(false);
+  const url = "/api/incidents/1";
+  const generate = () => app.inject({ method: "POST", url: url + "/report" });
+  assert.equal((await generate()).statusCode, 503);
+  process.env.OPENAI_KEY = "test";
+  await pg.exec(migration);
+  await add(true);
+  await load("recordings").transition(1, "day", "Ready");
+  assert.equal((await app.inject(url)).json().report, "unqueued");
+  assert.equal((await pg.query("SELECT * FROM incident_reports")).rows.length, 0);
+  assert.equal((await generate()).statusCode, 202);
+  assert.equal((await generate()).statusCode, 409);
+  await load("recordings").transition(1, "2.day", "Ready");
+  await pg.exec(migration);
+  assert.deepEqual((await pg.query("SELECT version FROM incident_reports")).rows, [{ version: 3 }]);
+  assert.equal((await app.inject(url)).json().report, "pending");
+});
+
+test("upgrade defers untouched legacy queues and preserves started work", async (t) => {
+  const pg = new PGlite();
+  t.after(() => pg.close());
+  const migration = fs.readFileSync("migrations/001-initial.sql", "utf8");
+  await pg.exec(migration);
+  await pg.exec(`
+    ALTER TABLE incidents DROP COLUMN manual_report;
+    INSERT INTO incidents(event_id,observation,version) VALUES ('old','{}',2),('active','{}',2);
+    INSERT INTO incident_reports(incident_id,version,attempts)
+      VALUES (1,1,0),(1,2,0),(2,1,1),(2,2,0);
+  `);
+  await pg.exec(migration);
+  assert.deepEqual((await pg.query("SELECT manual_report FROM incidents ORDER BY id")).rows,
+    [{ manual_report: true }, { manual_report: false }]);
+  assert.deepEqual((await pg.query("SELECT incident_id FROM incident_reports")).rows,
+    [{ incident_id: 2 }, { incident_id: 2 }]);
 });

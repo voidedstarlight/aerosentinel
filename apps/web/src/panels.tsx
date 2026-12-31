@@ -311,6 +311,11 @@ export function Details({
         <section>
           <h3>Incident report</h3>
           {c.report !== "ready" && <p role="status">{reportStatus(c)}</p>}
+          {!c.reports.length && (c.report === "unqueued" || c.report === "failed") && (
+            <button disabled={busy} onClick={() => save({}, "/report")}>
+              Generate report
+            </button>
+          )}
           {c.reports.map((report, index) => (
             <details key={report.version} open={index === 0}>
               <summary>

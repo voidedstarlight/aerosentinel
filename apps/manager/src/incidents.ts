@@ -23,8 +23,8 @@ export function incidentRoutes(
           WHERE incident_id=i.id AND pdf IS NOT NULL ORDER BY version DESC) reports,
         n.longitude,n.latitude,last_report.summary,last_report.assessment #>> '{assessment,assessment_statement}' AS assessment_statement,
         CASE WHEN r.pdf IS NOT NULL THEN 'ready'
-             WHEN r.retry_at IS NULL AND r.incident_id IS NOT NULL THEN 'failed'
              WHEN NOT $2::boolean THEN 'disabled'
+             WHEN r.retry_at IS NULL AND r.incident_id IS NOT NULL THEN 'failed'
              WHEN r.incident_id IS NULL THEN 'unqueued'
              ELSE 'pending' END report,
         ARRAY(SELECT json_build_object('name',asset_id,'fpv',fpv,'state',state,'coverage',coverage,'title',title,'start',started_at,'end',ended_at)
@@ -40,6 +40,33 @@ export function incidentRoutes(
       [id, !!process.env.OPENAI_KEY],
     );
     return rows[0] ?? res.code(404).send({ error: "Incident not found" });
+  });
+
+  app.post("/api/incidents/:id/report", async (req, res) => {
+    const { id } = params.parse(req.params);
+    if (!process.env.OPENAI_KEY)
+      return res.code(503).send({ error: "Report generation is not configured" });
+
+    // Serialize with merges and queue only the cumulative current version.
+    const result = await db.query(
+      `WITH requested AS (
+        UPDATE incidents i SET manual_report=false
+        WHERE i.id=$1 AND i.observation->>'mock' IS DISTINCT FROM 'true'
+          AND NOT EXISTS (SELECT FROM incident_reports r WHERE r.incident_id=i.id
+            AND (r.pdf IS NOT NULL OR r.retry_at IS NOT NULL))
+        RETURNING id,version
+      )
+      INSERT INTO incident_reports(incident_id,version)
+      SELECT id,version FROM requested
+      ON CONFLICT (incident_id,version) DO UPDATE SET attempts=0,retry_at=now()
+        WHERE incident_reports.pdf IS NULL AND incident_reports.retry_at IS NULL
+      RETURNING version`,
+      [id],
+    );
+    if (!result.rows.length)
+      return res.code(409).send({ error: "Incident unavailable or report already requested" });
+    broadcast("incidents", "Report requested for #" + id, id);
+    return res.code(202).send(result.rows[0]);
   });
 
   app.get("/api/incidents/:id/report.pdf", async (req, res) => {

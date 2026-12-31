@@ -281,7 +281,7 @@ export async function ingest(topic: string, payload: Buffer, receivedAt = Date.n
   }
   if (kind !== "events") throw Error("Unknown topic");
   const event = eventSchema.parse(body);
-  const result = await db.query("SELECT * FROM accept_observation($1::jsonb)", [event]);
+  const result = await db.query("SELECT * FROM accept_observation($1::jsonb,$2)", [event, !!process.env.OPENAI_KEY]);
   if (!result.rowCount)
     throw Error("Unknown node, zone mismatch or conflicting event");
   const { id, created, merged } = result.rows[0];

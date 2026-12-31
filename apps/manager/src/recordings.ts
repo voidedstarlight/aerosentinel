@@ -107,9 +107,7 @@ export async function transition(
       checksum=coalesce($5,checksum),coverage=coalesce($6,coverage),
       title=coalesce($7,title),started_at=coalesce($8,started_at),ended_at=coalesce($9,ended_at)
     WHERE incident_id=$1 AND asset_id=$2 AND state<>$3 AND state IN ('Pending','Processing')
-    RETURNING incident_id,asset_id,version,fpv), queued AS (
-    INSERT INTO incident_reports(incident_id,version) SELECT incident_id,version FROM changed WHERE NOT fpv AND $3='Ready'
-    ON CONFLICT DO NOTHING)
+    RETURNING incident_id,asset_id,version)
     INSERT INTO incident_events(incident_id,type,occurred_at,source,deduplication_key,version)
     SELECT incident_id,'recording.'||lower($3),now(),asset_id,asset_id||':'||$3,version FROM changed
     ON CONFLICT DO NOTHING`,
@@ -299,14 +297,14 @@ export function recordingRoutes(app: FastifyInstance) {
         SELECT * FROM missions WHERE mission_id=$1 FOR UPDATE
       ), bumped AS (
         UPDATE incidents SET version=version+1 WHERE id IN
-          (SELECT incident_id FROM locked WHERE evidence_version IS NULL) RETURNING id,version
+          (SELECT incident_id FROM locked WHERE evidence_version IS NULL) RETURNING id,version,manual_report
       ), assigned AS (
         UPDATE missions m SET evidence_version=b.version,
           recording_started_at=$3,recording_ended_at=$4 FROM bumped b
-        WHERE m.mission_id=$1 RETURNING m.incident_id,m.evidence_version
+        WHERE m.mission_id=$1 RETURNING m.incident_id,m.evidence_version,b.manual_report
       ), queued AS (
         INSERT INTO incident_reports(incident_id,version)
-        SELECT incident_id,evidence_version FROM assigned ON CONFLICT DO NOTHING
+        SELECT incident_id,evidence_version FROM assigned WHERE NOT manual_report ON CONFLICT DO NOTHING
       )
       INSERT INTO assets(incident_id,version,asset_id,source_name,title,started_at,ended_at,state,storage_ref,checksum,coverage)
       SELECT incident_id,evidence_version,$2,'loiter','Drone loiter camera',$3,$4,'Processing',$5,$6,'complete'
