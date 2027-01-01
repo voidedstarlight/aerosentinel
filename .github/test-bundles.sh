@@ -36,9 +36,9 @@ export real_python=$(command -v python3) fixtures_dev="$tmp/dev"
 mkdir -p "$fixtures_dev"/{serial,v4l}/by-id
 radio="$fixtures_dev/serial/by-id/usb-FTDI_FT231X_USB_UART_DU0E69BX-if00-port0"
 video="$fixtures_dev/v4l/by-id/usb-MACROSILICON_USB3.0_Capture_12843280-video-index0"
-canon="$fixtures_dev/v4l/by-id/usb-Canon_Inc._Canon_Digital_Camera_B12345-video-index0"
-ln -s /dev/null "$canon"
-ln -s /dev/null "${canon%0}1"
+action4="$fixtures_dev/v4l/by-id/usb-DJI_OsmoAction4_123456789ABCDEF-video-index0"
+ln -s /dev/null "$action4"
+ln -s /dev/null "${action4%0}1"
 ln -s /dev/null "$radio"
 ln -s /dev/zero "$video"
 ln -s /dev/null "${video%0}1"
@@ -64,8 +64,8 @@ for app in manager sensor ground companion; do
   [[ $(tail -n 2 calls) == "$compose_args up -d"$'\n'"$compose_args down" ]]
   echo 'SITE_SETTING=keep' >> .env
   if [[ $app == companion ]]; then
-    grep -Fxq "LOITER_DEVICE=$canon" .env
-    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$canon")" .env
+    grep -Fxq "LOITER_DEVICE=$action4" .env
+    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$action4")" .env
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
     grep -q '^COMPANION_IMAGE=ghcr.io/.*/aerosentinel-companion:v' release.env
     grep -Fxq 'MANAGER_URL=https://localhost:1833' .env
@@ -83,8 +83,8 @@ for app in manager sensor ground companion; do
     grep -Fxq 'SITE_SETTING=keep' .env
     ./update.sh companion-v1.2.3
     grep -q '/download/companion-v1.2.3/' requests
-    grep -Fxq "LOITER_DEVICE=$canon" .env
-    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$canon")" .env
+    grep -Fxq "LOITER_DEVICE=$action4" .env
+    grep -Fxq "VIDEO_GID=$(stat -Lc %g "$action4")" .env
     grep -Fxq 'SERIAL_DEVICE=/dev/ttyAMA0' .env
   elif [[ $app != manager ]]; then
     if [[ $app == ground ]]; then

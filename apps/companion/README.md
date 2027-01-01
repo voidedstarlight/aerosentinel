@@ -100,7 +100,7 @@ edit the plan in QGroundControl during dispatch or execution.
    enrollment over HTTPS and writes ground-ca.crt and a private .env file.
    It enables the loiter profile and sets MANAGER_URL and COMPANION_PASSWORD.
    Only the recorder receives these credentials. Export LOITER_DEVICE before
-   installation to override Canon Digital Camera discovery in /dev/v4l/by-id. Verify 1280x720 at
+   installation to override DJI Action 4 discovery in /dev/v4l/by-id. Verify 1280x720 at
    25 fps with FFmpeg. Only the monitor owns the UART.
 3. Ground defaults to `FLIGHT_MODE=hitl`. For supervised physical operation,
    set `FLIGHT_MODE=physical` in the ground .env and recreate the ground
@@ -178,5 +178,5 @@ relay as FPV and a separate publishing token.
 
 The manager stops preview on dispatch and blocks it through preparation,
 unconfirmed launch and flight. Landing or failure permits new requests.
-The Pi also checks local airborne state. The Canon camera supplies 1080p
+The Pi also checks local airborne state. The DJI Action 4 supplies 1080p
 MJPEG at 30 fps. The recorder scales to 720p and keeps the 25 fps mission clip.
