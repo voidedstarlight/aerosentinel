@@ -30,7 +30,17 @@ def test_flight(directory, verify_only=False):
     ground = mav.MAVLink(None, srcSystem=254, srcComponent=190)
     uart = io.BytesIO()
     monitor = Monitor(uart, 1)
-    key = uuid.uuid4()
+    # MAVLink 2 trims trailing zero bytes on the wire.
+    key = uuid.UUID(int=0x100 if verify_only else 0x200)
+
+    def tunnel_payloads():
+        messages = mav.MAVLink(None).parse_buffer(uart.getvalue()) or []
+        return [
+            bytes(msg.payload[:msg.payload_length])
+            for msg in messages
+            if msg.get_type() == "TUNNEL"
+        ]
+
     origin = (51.001, -1.001)
     target = (51.0, -1.0)
     items = plan(origin, target)
@@ -66,11 +76,11 @@ def test_flight(directory, verify_only=False):
         )
     monitor.receive(packet, 10)
     if verify_only:
-        assert b"ASC1" + key.bytes in uart.getvalue()
-        assert b"ASR1" not in uart.getvalue()
+        assert b"ASC1" + key.bytes in tunnel_payloads()
+        assert not any(data.startswith(b"ASR1") for data in tunnel_payloads())
         assert not (directory / "active.json").exists()
     else:
-        assert b"ASR1" + key.bytes in uart.getvalue()
+        assert b"ASR1" + key.bytes in tunnel_payloads()
     trigger = directory / (str(key) + ".start")
 
     def tick(landed, lat):
@@ -91,7 +101,7 @@ def test_flight(directory, verify_only=False):
     assert not trigger.with_suffix(".landed").exists()
     tick(2, 510000300)
     assert not trigger.exists()
-    assert b"ASL1" not in uart.getvalue()
+    assert not any(data.startswith(b"ASL1") for data in tunnel_payloads())
     tick(2, 510000250)
     if verify_only:
         assert not trigger.exists()
